@@ -1,0 +1,14 @@
+{"v":0,"type":"hello.ok","replyTo":"m1","brain":{"name":"taammul","version":"0.0.1"},"capabilities":["tools","permissions"]}
+{"v":0,"type":"state","value":"idle"}
+{"v":0,"type":"state","value":"busy"}
+{"v":0,"type":"state","value":"awaiting_permission"}
+{"v":0,"type":"turn.started","turnId":"turn-1"}
+{"v":0,"type":"turn.delta","turnId":"turn-1","text":"Hello"}
+{"v":0,"type":"turn.delta","turnId":"turn-1","text":""}
+{"v":0,"type":"permission.request","requestId":"perm-1","turnId":"turn-1","tool":"shell","risk":"high","summary":"run pnpm verify in ~/Code/taammul","options":["allow_once","allow_always","deny"]}
+{"v":0,"type":"permission.request","requestId":"perm-2","turnId":"turn-1","tool":"clock","risk":"low","summary":"read the time","options":["allow_once","deny"]}
+{"v":0,"type":"turn.completed","turnId":"turn-1","reason":"completed"}
+{"v":0,"type":"turn.completed","turnId":"turn-2","reason":"cancelled"}
+{"v":0,"type":"turn.completed","turnId":"turn-3","reason":"error"}
+{"v":0,"type":"error","code":"budget_exhausted","message":"turn request cap reached","fatal":false}
+{"v":0,"type":"error","code":"invalid_message","message":"bad frame"}

@@ -1,0 +1,25 @@
+{"why":"missing version","message":{"type":"state","value":"idle"}}
+{"why":"unsupported version","message":{"v":2,"type":"state","value":"idle"}}
+{"why":"unknown type","message":{"v":0,"type":"ping"}}
+{"why":"inbound type sent outbound","message":{"v":0,"type":"input","text":"hi"}}
+{"why":"outbound message with id field","message":{"v":0,"type":"state","id":"m1","value":"idle"}}
+{"why":"hello.ok missing brain","message":{"v":0,"type":"hello.ok","capabilities":[]}}
+{"why":"hello.ok capabilities not array","message":{"v":0,"type":"hello.ok","brain":{"name":"b","version":"1"},"capabilities":"tools"}}
+{"why":"hello.ok capabilities contains empty string","message":{"v":0,"type":"hello.ok","brain":{"name":"b","version":"1"},"capabilities":[""]}}
+{"why":"hello.ok brain missing version","message":{"v":0,"type":"hello.ok","brain":{"name":"b"},"capabilities":[]}}
+{"why":"state invalid value","message":{"v":0,"type":"state","value":"speaking"}}
+{"why":"state missing value","message":{"v":0,"type":"state"}}
+{"why":"turn.started missing turnId","message":{"v":0,"type":"turn.started"}}
+{"why":"turn.delta missing text","message":{"v":0,"type":"turn.delta","turnId":"t1"}}
+{"why":"turn.delta non-string text","message":{"v":0,"type":"turn.delta","turnId":"t1","text":5}}
+{"why":"permission.request missing options","message":{"v":0,"type":"permission.request","requestId":"p1","turnId":"t1","tool":"shell","risk":"high","summary":"run it"}}
+{"why":"permission.request options without deny","message":{"v":0,"type":"permission.request","requestId":"p1","turnId":"t1","tool":"shell","risk":"high","summary":"run it","options":["allow_once","allow_always"]}}
+{"why":"permission.request duplicate options","message":{"v":0,"type":"permission.request","requestId":"p1","turnId":"t1","tool":"shell","risk":"high","summary":"run it","options":["allow_once","allow_once","deny"]}}
+{"why":"permission.request invalid risk","message":{"v":0,"type":"permission.request","requestId":"p1","turnId":"t1","tool":"shell","risk":"critical","summary":"run it","options":["allow_once","deny"]}}
+{"why":"permission.request empty options","message":{"v":0,"type":"permission.request","requestId":"p1","turnId":"t1","tool":"shell","risk":"low","summary":"run it","options":[]}}
+{"why":"permission.request empty tool","message":{"v":0,"type":"permission.request","requestId":"p1","turnId":"t1","tool":"","risk":"low","summary":"run it","options":["allow_once","deny"]}}
+{"why":"permission.request empty summary","message":{"v":0,"type":"permission.request","requestId":"p1","turnId":"t1","tool":"shell","risk":"low","summary":"","options":["allow_once","deny"]}}
+{"why":"turn.completed invalid reason","message":{"v":0,"type":"turn.completed","turnId":"t1","reason":"done"}}
+{"why":"error invalid code","message":{"v":0,"type":"error","code":"Bad Code","message":"x"}}
+{"why":"error fatal non-boolean","message":{"v":0,"type":"error","code":"budget_exhausted","message":"x","fatal":"no"}}
+{"why":"error missing message","message":{"v":0,"type":"error","code":"budget_exhausted"}}

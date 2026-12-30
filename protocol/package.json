@@ -1,0 +1,23 @@
+{
+  "name": "@taammul/protocol",
+  "version": "0.0.1",
+  "description": "Taammul protocol v0: message types, validators, NDJSON framing, loopback transport, conformance fixtures.",
+  "license": "SEE LICENSE IN LICENSE",
+  "type": "module",
+  "files": [
+    "src",
+    "fixtures",
+    "README.md"
+  ],
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/taammul/taammul.git",
+    "directory": "protocol"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

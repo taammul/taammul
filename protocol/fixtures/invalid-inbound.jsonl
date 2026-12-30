@@ -1,0 +1,25 @@
+{"why":"missing version","message":{"type":"input","id":"m1","text":"hi"}}
+{"why":"unsupported version","message":{"v":1,"type":"input","id":"m1","text":"hi"}}
+{"why":"non-numeric version","message":{"v":"0","type":"input","id":"m1","text":"hi"}}
+{"why":"unknown type","message":{"v":0,"type":"ping","id":"m1"}}
+{"why":"outbound type sent inbound","message":{"v":0,"type":"hello.ok","id":"m1","brain":{"name":"b","version":"1"},"capabilities":[]}}
+{"why":"missing id","message":{"v":0,"type":"turn.cancel","turnId":"t1"}}
+{"why":"empty id","message":{"v":0,"type":"turn.cancel","id":"","turnId":"t1"}}
+{"why":"non-string id","message":{"v":0,"type":"turn.cancel","id":7,"turnId":"t1"}}
+{"why":"empty replyTo","message":{"v":0,"type":"turn.cancel","id":"m1","replyTo":"","turnId":"t1"}}
+{"why":"unknown top-level field","message":{"v":0,"type":"turn.cancel","id":"m1","turnId":"t1","extra":true}}
+{"why":"hello missing client","message":{"v":0,"type":"hello","id":"m1"}}
+{"why":"hello client unknown field","message":{"v":0,"type":"hello","id":"m1","client":{"name":"x","version":"1","os":"mac"}}}
+{"why":"hello empty client name","message":{"v":0,"type":"hello","id":"m1","client":{"name":"","version":"1"}}}
+{"why":"hello client not object","message":{"v":0,"type":"hello","id":"m1","client":"x"}}
+{"why":"input missing text","message":{"v":0,"type":"input","id":"m1"}}
+{"why":"input empty text","message":{"v":0,"type":"input","id":"m1","text":""}}
+{"why":"input non-string text","message":{"v":0,"type":"input","id":"m1","text":42}}
+{"why":"attachments not array","message":{"v":0,"type":"input","id":"m1","text":"hi","attachments":"a.txt"}}
+{"why":"attachment missing ref","message":{"v":0,"type":"input","id":"m1","text":"hi","attachments":[{"kind":"file"}]}}
+{"why":"attachment unknown field","message":{"v":0,"type":"input","id":"m1","text":"hi","attachments":[{"kind":"file","ref":"a.txt","size":3}]}}
+{"why":"turn.cancel missing turnId","message":{"v":0,"type":"turn.cancel","id":"m1"}}
+{"why":"turn.cancel empty turnId","message":{"v":0,"type":"turn.cancel","id":"m1","turnId":""}}
+{"why":"permission.response bad decision","message":{"v":0,"type":"permission.response","id":"m1","requestId":"p1","decision":"allow"}}
+{"why":"permission.response missing requestId","message":{"v":0,"type":"permission.response","id":"m1","decision":"deny"}}
+{"why":"permission.response missing decision","message":{"v":0,"type":"permission.response","id":"m1","requestId":"p1"}}

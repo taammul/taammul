@@ -1,0 +1,7 @@
+{"v":0,"type":"hello","id":"m1","client":{"name":"taammul-tui","version":"0.1.0"}}
+{"v":0,"type":"input","id":"m2","text":"what is the cpu doing?","attachments":[{"kind":"file","ref":"notes.txt"}]}
+{"v":0,"type":"input","id":"m3","text":"plain text","replyTo":"t1"}
+{"v":0,"type":"turn.cancel","id":"m4","turnId":"turn-1"}
+{"v":0,"type":"permission.response","id":"m5","requestId":"perm-1","decision":"allow_once"}
+{"v":0,"type":"permission.response","id":"m6","requestId":"perm-1","decision":"allow_always"}
+{"v":0,"type":"permission.response","id":"m7","requestId":"perm-1","decision":"deny"}
