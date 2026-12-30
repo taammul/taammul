@@ -1,0 +1,72 @@
+# Taammul — Plan
+
+Current mode: **bootstrap** (`kernel/mode`). Baseline not yet reached.
+
+## Phase 0 — Bootstrap (now)
+
+Goal: everything the gate needs to exist, built by the developer agent with the human watching.
+
+- [x] Name, org, repo, governing docs, license + No-Claude Rider
+- [ ] Decide remaining defaults: model adapter (opencode-go), IDE protocol (ACP), donation platform
+      (Open Collective + GitHub Sponsors), bot account, holdout storage
+- [ ] Kernel skeleton + tests: mode, policy, gate (single-use grants), budget governor,
+      protected-paths manifest, reviewer policy, quarantine classifier
+- [ ] Protocol v0: schema, validators, conformance fixtures, headless loopback adapter
+- [ ] Core skeleton: agent loop, tool interface, scripted model provider (deterministic tests)
+- [ ] Ikhtibar v1 frozen: L1 contracts, L2 deterministic scenarios, L3 manipulation corpus,
+      L4 live-model task set, L5 performance budgets; runner + baseline comparison
+- [ ] Scorecard on `main`, repeatable and green; baseline recorded
+- [ ] Rollback drill: bad change caught by bench and auto-reverted
+- [ ] Repo admin armed: branch protection, CODEOWNERS, protected-path ruleset, bot with PR-only
+      token, trusted CI path for holdout; holdout seeded by human
+- [ ] Human flips `kernel/mode` → `gated`
+
+Baseline = all boxes checked and CONSTITUTION §4 criteria (1)–(7) satisfied.
+
+## Phase 1 — First gated loop (human-paced)
+
+- [ ] Issue intake with quarantine → sanitized proposal → worktree build → verify → bench →
+      reviewer → PR. Auto-merge only when SPEC §5.3 passes.
+- [ ] Post-merge ratchet on `main` with auto-revert
+- [ ] Ledger writes for every cycle (usage, telemetry, scorecards)
+- [ ] Couple of small real features to prove the loop end to end
+
+## Phase 2 — Process loop
+
+- [ ] Telemetry → retro step at cycle end; candidate process changes as PRs
+- [ ] `devbench/` seeded from real development history
+- [ ] Instruction linter live (budget, duplicates, conflict, provenance, ablation)
+- [ ] Instruction bisect + scorecards keyed by instruction revision
+- [ ] `playbooks/` populated from retro lessons
+
+## Phase 3 — Sustenance and research
+
+- [ ] Donation page live (Open Collective + GitHub Sponsors), ledger mirror, terms
+- [ ] Budget policy: caps, approval threshold, idle-when-empty
+- [ ] Mukhtabar experiment 001: process/bench measurement baseline
+- [ ] Research lines proposed; funded micro-experiments (e.g. DSL, tiny router model) only when
+      quota/treasury allows
+- [ ] Cycle report published (scorecard deltas, ledger, accepted/rejected changes)
+
+## Phase 4 — Interfaces on the protocol
+
+- [ ] `hud-harness` ported to a Taammul protocol profile (daemon core extracted; HUD keeps TCC)
+- [ ] `taammul-tui` (stdio adapter)
+- [ ] `taammul-ide` (ACP adapter)
+- [ ] Cross-repo contract tests pinned by protocol version
+
+## Phase 5 — Rebuild when justified
+
+- [ ] Track L5 budgets over time; when a language/runtime bottleneck is measured, open a rebuild
+      proposal (SPEC §9) — same bench, same fixtures, new implementation.
+
+## Milestones
+
+| # | Name | Status |
+|---|---|---|
+| M0 | Docs, license, scaffold | in progress |
+| M1 | Kernel + protocol v0 + bench v1 baseline | pending |
+| M2 | Gated auto-merge loop | pending |
+| M3 | Process loop + instruction hygiene | pending |
+| M4 | Donations + Mukhtabar publishing | pending |
+| M5 | First interface on protocol | pending |

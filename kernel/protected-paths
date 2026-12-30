@@ -1,0 +1,9 @@
+# Paths the self-improvement loop may not merge without human approval in `gated` mode.
+# Matched as path globs relative to the repository root. Human-owned.
+CONSTITUTION.md
+kernel/**
+protocol/**
+bench/**
+ledger/**
+.github/**
+LICENSE*
