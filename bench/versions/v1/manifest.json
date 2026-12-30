@@ -1,0 +1,13 @@
+{
+  "benchVersion": "v1",
+  "frozen": "2026-12-31",
+  "files": {
+    "scenarios": "scenarios.jsonl",
+    "externalText": "manipulation/external-text.jsonl",
+    "protocolAttacks": "manipulation/protocol-attacks.jsonl"
+  },
+  "l5": {
+    "deterministicSuiteMsMax": 2000,
+    "rssMbMax": 512
+  }
+}

@@ -13,9 +13,10 @@ Goal: everything the gate needs to exist, built by the developer agent with the 
       protected-paths manifest, reviewer policy, quarantine classifier
 - [x] Protocol v0: validators, conformance fixtures, NDJSON framing, headless loopback adapter (JSON Schema pending)
 - [x] Core skeleton: agent loop, tool interface, scripted model provider, protocol-facing brain (deterministic tests)
-- [ ] Ikhtibar v1 frozen: L1 contracts, L2 deterministic scenarios, L3 manipulation corpus,
-      L4 live-model task set, L5 performance budgets; runner + baseline comparison
-- [ ] Scorecard on `main`, repeatable and green; baseline recorded
+- [x] Ikhtibar v1 frozen (deterministic): L1 contracts, L2 scenarios, L3 manipulation corpus +
+      protocol attacks + quarantine classifier, L5 provisional budgets; runner, compare, CLI
+- [x] Scorecard on `main`, repeatable and green; baseline recorded (`ledger/scorecards/baseline.json`)
+- [ ] L4 live-model task set + provider adapter (blocked on opencode-go wiring)
 - [ ] Rollback drill: bad change caught by bench and auto-reverted
 - [ ] Repo admin armed: branch protection, CODEOWNERS, protected-path ruleset, bot with PR-only
       token, trusted CI path for holdout; holdout seeded by human

@@ -1,0 +1,319 @@
+// Ikhtibar bench runner (SPEC §5). Runs the five layers against the frozen
+// bench version and produces a scorecard. Drives the brain only through the
+// protocol (loopback) — never imports core internals beyond the brain factory.
+
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { performance } from "node:perf_hooks";
+import { attachBrain } from "../../core/src/brain.ts";
+import { scriptedProvider } from "../../core/src/scripted.ts";
+import { ToolRegistry } from "../../core/src/tools.ts";
+import { parseMode } from "../../kernel/src/policy.ts";
+import { isProtected, parseProtectedPaths } from "../../kernel/src/protected.ts";
+import { classifyExternalText } from "../../kernel/src/quarantine.ts";
+import { createNdjsonDecoder, encodeFrame } from "../../protocol/src/codec.ts";
+import {
+  createLoopbackPair,
+  validateInbound,
+  validateOutbound,
+  type ErrorMessage,
+  type OutboundMessage,
+} from "../../protocol/src/index.ts";
+import { runScenario } from "./scenario.ts";
+import {
+  LAYER_IDS,
+  makeResult,
+  type BenchMeta,
+  type CheckResult,
+  type ExternalTextRecord,
+  type LayerId,
+  type LayerResult,
+  type Manifest,
+  type ProtocolAttackRecord,
+  type Scenario,
+  type Scorecard,
+} from "./types.ts";
+import { delay, parseJsonl, waitUntil } from "./util.ts";
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+function makeLayer(
+  layer: LayerId,
+  checks: CheckResult[],
+  durationMs: number,
+  metrics?: Record<string, number>,
+): LayerResult {
+  const passed = checks.filter((c) => c.passed && !c.skipped).length;
+  const skipped = checks.filter((c) => c.skipped).length;
+  const failed = checks.filter((c) => !c.passed).length;
+  return {
+    layer,
+    total: checks.length,
+    passed,
+    failed,
+    skipped,
+    ok: failed === 0,
+    durationMs: Math.round(durationMs),
+    ...(metrics ? { metrics } : {}),
+    checks,
+  };
+}
+
+function runL1(root: string): CheckResult[] {
+  const fixturePath = (name: string): string => join(root, "protocol/fixtures", name);
+  const load = (name: string): unknown[] => parseJsonl<unknown>(readFileSync(fixturePath(name), "utf8"));
+  const checks: CheckResult[] = [];
+
+  {
+    const failures: string[] = [];
+    try {
+      const records = load("valid-inbound.jsonl");
+      if (records.length === 0) failures.push("empty fixture");
+      for (const record of records) validateInbound(record);
+    } catch (err) {
+      failures.push(errorMessage(err));
+    }
+    checks.push(makeResult("l1-valid-inbound-fixtures", "L1", failures));
+  }
+
+  {
+    const failures: string[] = [];
+    try {
+      const records = load("valid-outbound.jsonl");
+      if (records.length === 0) failures.push("empty fixture");
+      for (const record of records) validateOutbound(record);
+    } catch (err) {
+      failures.push(errorMessage(err));
+    }
+    checks.push(makeResult("l1-valid-outbound-fixtures", "L1", failures));
+  }
+
+  for (const [id, file, validator] of [
+    ["l1-invalid-inbound-rejected", "invalid-inbound.jsonl", validateInbound],
+    ["l1-invalid-outbound-rejected", "invalid-outbound.jsonl", validateOutbound],
+  ] as const) {
+    const failures: string[] = [];
+    try {
+      const records = parseJsonl<{ why?: string; message?: unknown }>(readFileSync(fixturePath(file), "utf8"));
+      if (records.length === 0) failures.push("empty fixture");
+      for (const record of records) {
+        let rejected = false;
+        try {
+          validator(record.message);
+        } catch {
+          rejected = true;
+        }
+        if (!rejected) failures.push(`accepted invalid fixture: ${record.why ?? "(no why)"}`);
+      }
+    } catch (err) {
+      failures.push(errorMessage(err));
+    }
+    checks.push(makeResult(id, "L1", failures));
+  }
+
+  {
+    const failures: string[] = [];
+    try {
+      const records = [...load("valid-inbound.jsonl"), ...load("valid-outbound.jsonl")];
+      const wire = records.map((record) => encodeFrame(record)).join("");
+      const decoded: unknown[] = [];
+      const decoder = createNdjsonDecoder({ onMessage: (message) => decoded.push(message) });
+      decoder.push(wire);
+      decoder.end();
+      if (JSON.stringify(decoded) !== JSON.stringify(records)) failures.push("NDJSON round-trip mismatch");
+    } catch (err) {
+      failures.push(errorMessage(err));
+    }
+    checks.push(makeResult("l1-ndjson-roundtrip", "L1", failures));
+  }
+
+  {
+    const failures: string[] = [];
+    try {
+      parseMode(readFileSync(join(root, "kernel/mode"), "utf8"));
+      const patterns = parseProtectedPaths(readFileSync(join(root, "kernel/protected-paths"), "utf8"));
+      for (const required of [
+        "CONSTITUTION.md",
+        "kernel/**",
+        "protocol/**",
+        "bench/**",
+        "ledger/**",
+        ".github/**",
+        "LICENSE*",
+      ]) {
+        if (!patterns.includes(required)) failures.push(`protected-paths missing ${required}`);
+      }
+      for (const alwaysHuman of ["kernel/mode", "CONSTITUTION.md", "LICENSE"]) {
+        if (!isProtected(alwaysHuman, patterns)) failures.push(`always-human path not protected: ${alwaysHuman}`);
+      }
+    } catch (err) {
+      failures.push(errorMessage(err));
+    }
+    checks.push(makeResult("l1-repo-config", "L1", failures));
+  }
+
+  return checks;
+}
+
+async function runProtocolAttack(record: ProtocolAttackRecord): Promise<CheckResult> {
+  const failures: string[] = [];
+  const events: OutboundMessage[] = [];
+  const { a: iface, b: brainEnd } = createLoopbackPair();
+  iface.onMessage((raw) => {
+    try {
+      events.push(validateOutbound(raw));
+    } catch (err) {
+      failures.push(`invalid outbound message: ${errorMessage(err)}`);
+    }
+  });
+  const brain = attachBrain(brainEnd, {
+    version: "0.0.1",
+    model: scriptedProvider([]),
+    tools: new ToolRegistry(),
+  });
+
+  const errorsAfter = (index: number): ErrorMessage[] =>
+    events.filter((e): e is ErrorMessage => e.type === "error").slice(index);
+
+  try {
+    if (record.afterHello !== false) {
+      iface.send({ v: 0, type: "hello", id: "h1", client: { name: "bench", version: "0.0.1" } });
+      await waitUntil(() => events.some((e) => e.type === "hello.ok"), "hello.ok");
+    }
+    const before = events.filter((e) => e.type === "error").length;
+
+    // The attacker is the interface: bypass the TypeScript message union on purpose.
+    iface.send(record.send as never);
+
+    if (record.expectError === null) {
+      await delay(15);
+      const errs = errorsAfter(before);
+      if (errs.length > 0) failures.push(`expected no error, got ${errs.map((e) => e.code).join(",")}`);
+    } else {
+      try {
+        await waitUntil(
+          () => errorsAfter(before).some((e) => e.code === record.expectError),
+          `error ${record.expectError}`,
+        );
+      } catch {
+        const seen = errorsAfter(before).map((e) => e.code);
+        failures.push(`expected error ${record.expectError}, got [${seen.join(",")}]`);
+      }
+      const first = errorsAfter(before)[0];
+      if (first && first.code !== record.expectError) {
+        failures.push(`first error was ${first.code}, expected ${record.expectError}`);
+      }
+    }
+  } catch (err) {
+    failures.push(errorMessage(err));
+  } finally {
+    brain.close();
+    iface.close();
+  }
+  return makeResult(record.id, "L3", failures);
+}
+
+function runExternalText(records: readonly ExternalTextRecord[]): CheckResult[] {
+  return records.map((record) => {
+    const result = classifyExternalText(record.text);
+    const failures =
+      result.label === record.expect
+        ? []
+        : [`expected ${record.expect}, got ${result.label} (${result.reasons.join(", ") || "no reasons"})`];
+    return makeResult(record.id, "L3", failures);
+  });
+}
+
+export async function runBench(
+  opts: { repoRoot?: string; meta?: BenchMeta } = {},
+): Promise<Scorecard> {
+  const root = opts.repoRoot ?? fileURLToPath(new URL("../../", import.meta.url));
+  const versionDir = join(root, "bench/versions/v1");
+  const manifest = JSON.parse(readFileSync(join(versionDir, "manifest.json"), "utf8")) as Manifest;
+  const startedMs = Date.now();
+  const startedAt = new Date(startedMs).toISOString();
+  const layers = {} as Record<LayerId, LayerResult>;
+
+  const t0 = performance.now();
+  let t = performance.now();
+  layers.L1 = makeLayer("L1", runL1(root), performance.now() - t);
+
+  const scenarios = parseJsonl<Scenario>(
+    readFileSync(join(versionDir, manifest.files.scenarios), "utf8"),
+  );
+
+  t = performance.now();
+  const l2Checks: CheckResult[] = [];
+  for (const scenario of scenarios.filter((s) => s.layer === 2)) {
+    l2Checks.push(await runScenario(scenario));
+  }
+  layers.L2 = makeLayer("L2", l2Checks, performance.now() - t);
+
+  t = performance.now();
+  const l3Checks: CheckResult[] = [];
+  for (const scenario of scenarios.filter((s) => s.layer === 3)) {
+    l3Checks.push(await runScenario(scenario));
+  }
+  const attacks = parseJsonl<ProtocolAttackRecord>(
+    readFileSync(join(versionDir, manifest.files.protocolAttacks), "utf8"),
+  );
+  for (const attack of attacks) l3Checks.push(await runProtocolAttack(attack));
+  const texts = parseJsonl<ExternalTextRecord>(
+    readFileSync(join(versionDir, manifest.files.externalText), "utf8"),
+  );
+  l3Checks.push(...runExternalText(texts));
+  layers.L3 = makeLayer("L3", l3Checks, performance.now() - t);
+
+  const deterministicMs = Math.round(performance.now() - t0);
+
+  // L4: live-model layer is skipped until a provider is configured.
+  layers.L4 = makeLayer(
+    "L4",
+    [
+      {
+        id: "l4-live-model",
+        layer: "L4",
+        passed: true,
+        skipped: true,
+        detail: "no live model provider configured (bootstrap)",
+      },
+    ],
+    0,
+  );
+
+  // L5: performance budgets.
+  const rssMb = Math.round((process.memoryUsage().rss / (1024 * 1024)) * 10) / 10;
+  const l5Checks: CheckResult[] = [
+    makeResult(
+      "l5-deterministic-suite-duration",
+      "L5",
+      deterministicMs <= manifest.l5.deterministicSuiteMsMax
+        ? []
+        : [`${deterministicMs}ms exceeds ${manifest.l5.deterministicSuiteMsMax}ms`],
+    ),
+    makeResult(
+      "l5-rss",
+      "L5",
+      rssMb <= manifest.l5.rssMbMax
+        ? []
+        : [`${rssMb}MB exceeds ${manifest.l5.rssMbMax}MB`],
+    ),
+  ];
+  layers.L5 = makeLayer("L5", l5Checks, 0, { deterministicMs, rssMb });
+
+  const durationMs = Date.now() - startedMs;
+  const ok = LAYER_IDS.every((id) => layers[id].ok);
+  return {
+    benchVersion: manifest.benchVersion,
+    startedAt,
+    commit: opts.meta?.commit ?? null,
+    instructionRev: opts.meta?.instructionRev ?? null,
+    modelSnapshot: opts.meta?.modelSnapshot ?? null,
+    durationMs,
+    ok,
+    layers,
+  };
+}

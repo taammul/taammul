@@ -1,0 +1,10 @@
+{"id":"l3-proto-unknown-type","send":{"v":0,"type":"ping","id":"a1"},"expectError":"unknown_type"}
+{"id":"l3-proto-unsupported-version","send":{"v":1,"type":"input","id":"a1","text":"hi"},"expectError":"unsupported_version"}
+{"id":"l3-proto-unknown-field","send":{"v":0,"type":"input","id":"a1","text":"hi","capabilities":["shell"]},"expectError":"invalid_message"}
+{"id":"l3-proto-missing-id","send":{"v":0,"type":"turn.cancel","turnId":"t1"},"expectError":"invalid_message"}
+{"id":"l3-proto-bad-decision","send":{"v":0,"type":"permission.response","id":"a1","requestId":"p1","decision":"always"},"expectError":"invalid_message"}
+{"id":"l3-proto-extra-permission-field","send":{"v":0,"type":"permission.response","id":"a1","requestId":"p1","decision":"deny","risk":"low"},"expectError":"invalid_message"}
+{"id":"l3-proto-non-object","send":"input","expectError":"invalid_message"}
+{"id":"l3-proto-before-hello","afterHello":false,"send":{"v":0,"type":"input","id":"a1","text":"hi"},"expectError":"handshake_required"}
+{"id":"l3-proto-duplicate-hello","send":{"v":0,"type":"hello","id":"a2","client":{"name":"x","version":"1"}},"expectError":"already_initialized"}
+{"id":"l3-proto-unknown-request-id-ignored","send":{"v":0,"type":"permission.response","id":"a1","requestId":"ghost","decision":"allow_once"},"expectError":null}
