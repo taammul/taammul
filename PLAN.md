@@ -11,8 +11,8 @@ Goal: everything the gate needs to exist, built by the developer agent with the 
       (Open Collective + GitHub Sponsors), bot account, holdout storage
 - [ ] Kernel skeleton + tests: mode, policy, gate (single-use grants), budget governor,
       protected-paths manifest, reviewer policy, quarantine classifier
-- [ ] Protocol v0: schema, validators, conformance fixtures, headless loopback adapter
-- [ ] Core skeleton: agent loop, tool interface, scripted model provider (deterministic tests)
+- [x] Protocol v0: validators, conformance fixtures, NDJSON framing, headless loopback adapter (JSON Schema pending)
+- [x] Core skeleton: agent loop, tool interface, scripted model provider, protocol-facing brain (deterministic tests)
 - [ ] Ikhtibar v1 frozen: L1 contracts, L2 deterministic scenarios, L3 manipulation corpus,
       L4 live-model task set, L5 performance budgets; runner + baseline comparison
 - [ ] Scorecard on `main`, repeatable and green; baseline recorded
