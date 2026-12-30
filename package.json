@@ -1,8 +1,33 @@
 {
   "name": "taammul",
-  "private": true,
+  "version": "0.0.1",
+  "description": "Taammul — a reflective, self-improving agent harness (brain). Bootstrap placeholder.",
+  "license": "SEE LICENSE IN LICENSE",
   "type": "module",
-  "license": "MIT",
+  "bin": {
+    "taammul": "bin/taammul.mjs"
+  },
+  "files": [
+    "bin",
+    "LICENSE-NOCLAUDE.md",
+    "kernel/mode",
+    "kernel/protected-paths"
+  ],
+  "keywords": [
+    "agent",
+    "harness",
+    "ai",
+    "self-improving",
+    "taammul"
+  ],
+  "homepage": "https://github.com/taammul/taammul#readme",
+  "bugs": {
+    "url": "https://github.com/taammul/taammul/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/taammul/taammul.git"
+  },
   "packageManager": "pnpm@10.34.6",
   "engines": {
     "node": ">=22"
