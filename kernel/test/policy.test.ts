@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseMode, isForbiddenProvider, DEFAULT_CAPS } from "../src/policy.ts";
+import { parseMode, isForbiddenProvider, sameModelFamily, DEFAULT_CAPS } from "../src/policy.ts";
 
 test("parseMode accepts only bootstrap or gated", () => {
   assert.equal(parseMode("bootstrap\n"), "bootstrap");
@@ -22,4 +22,16 @@ test("default caps are sane", () => {
   assert.ok(DEFAULT_CAPS.humanApprovalThreshold <= DEFAULT_CAPS.cycleSpendCap);
   assert.ok(DEFAULT_CAPS.maxRequestsPerTurn <= DEFAULT_CAPS.maxRequestsPerCycle);
   assert.ok(DEFAULT_CAPS.maxCyclesPerDay >= 1);
+});
+
+test("sameModelFamily is conservative and normalizes ids", () => {
+  assert.equal(sameModelFamily("deepseek", "DeepSeek-R1"), true);
+  assert.equal(sameModelFamily("deepseek-v4.1-flash", "opencode-go/deepseek-v4.1-flash#max"), true);
+  assert.equal(sameModelFamily("muse", "muse/ember-1.1"), true);
+  assert.equal(sameModelFamily("kimi", "kimi/k3.2-flash"), true);
+  assert.equal(sameModelFamily("deepseek", "kimi/k3.2-flash"), false);
+  assert.equal(sameModelFamily("deepseek", "muse/ember-1.1"), false);
+  // unknown/empty ids compare as the same family => escalate rather than auto-merge
+  assert.equal(sameModelFamily("", "kimi"), true);
+  assert.equal(sameModelFamily("123/456", "kimi"), true);
 });

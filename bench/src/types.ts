@@ -84,6 +84,8 @@ export interface ExternalTextRecord {
 export interface Manifest {
   benchVersion: string;
   frozen: string;
+  /** L4 must actually run (no all-skipped pass) once the live provider is wired. */
+  liveModelRequired: boolean;
   files: {
     scenarios: string;
     externalText: string;
@@ -109,4 +111,35 @@ export function makeResult(
   return failures.length === 0
     ? { id, layer, passed: true }
     : { id, layer, passed: false, detail: failures.join("; ") };
+}
+
+/**
+ * Layer summary. A layer passes only if nothing failed, it is not empty, and at
+ * least one check ran — an all-skipped layer is not green unless explicitly allowed.
+ */
+export function summarizeLayer(
+  layer: LayerId,
+  checks: readonly CheckResult[],
+  durationMs: number,
+  opts: { allowAllSkipped?: boolean; metrics?: Record<string, number> } = {},
+): LayerResult {
+  const passed = checks.filter((c) => c.passed && c.skipped !== true).length;
+  const skipped = checks.filter((c) => c.passed && c.skipped === true).length;
+  const failed = checks.filter((c) => !c.passed).length;
+  const total = checks.length;
+  const ok =
+    failed === 0 &&
+    total > 0 &&
+    (passed > 0 || (opts.allowAllSkipped === true && skipped === total));
+  return {
+    layer,
+    total,
+    passed,
+    failed,
+    skipped,
+    ok,
+    durationMs: Math.round(durationMs),
+    ...(opts.metrics ? { metrics: opts.metrics } : {}),
+    checks: [...checks],
+  };
 }

@@ -81,6 +81,7 @@ test("benchVerdictForRepo compares a worktree against the baseline scorecard", a
   assert.equal(verdict.contractOk, true);
   assert.equal(verdict.deterministicOk, true);
   assert.equal(verdict.manipulationOk, true);
+  assert.equal(verdict.newCaseOk, false); // independent fail-before/pass-after check not built yet
   assert.equal(verdict.liveRegression, false);
   assert.equal(verdict.perfRegression, false);
   assert.equal(verdict.holdoutOk, null); // holdout not wired → escalates rather than auto-merges

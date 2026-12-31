@@ -92,3 +92,18 @@ test("an unrun holdout escalates instead of auto-merging", () => {
   // a hard failure still rejects rather than escalating
   assert.equal(decideMerge(good({ holdoutOk: null, contractOk: false })).action, "reject");
 });
+
+test("dependency and secret files escalate in every mode", () => {
+  const cases: Array<[string, string]> = [
+    ["package.json", "sensitive:dependency:package.json"],
+    ["pnpm-lock.yaml", "sensitive:dependency:pnpm-lock.yaml"],
+    ["config/.env", "sensitive:secret:config/.env"],
+  ];
+  for (const mode of ["gated", "bootstrap"] as const) {
+    for (const [file, reason] of cases) {
+      const decision = decideMerge(good({ mode, files: [file] }));
+      assert.equal(decision.action, "human", `${mode} ${file}`);
+      assert.ok(decision.reasons.includes(reason), JSON.stringify(decision.reasons));
+    }
+  }
+});

@@ -1,13 +1,15 @@
 // Improvement-cycle runner (SPEC §6, ARCHITECTURE §7). Pure orchestration: all
-// I/O (worktrees, coding agent, bench, reviewer, merge) is injected through ports.
+// I/O (worktrees, coding agent, bench, reviewer, merge, revert) is injected
+// through ports. Evidence comes from the bench port, the trusted options, and
+// the budget governor — never from the implementer.
 
-import type { BudgetGovernor } from "./budget.ts";
+import { BudgetGovernor } from "./budget.ts";
 import { decideMerge, type MergeDecision } from "./merge.ts";
-import type { Mode } from "./policy.ts";
+import { DEFAULT_CAPS, sameModelFamily, type Mode } from "./policy.ts";
 import { classifyExternalText } from "./quarantine.ts";
 
 export type CycleKind = "feature" | "process" | "research";
-export type CycleOutcome = "merged" | "rejected" | "escalated" | "error";
+export type CycleOutcome = "merged" | "reverted" | "rejected" | "escalated" | "error";
 
 export interface CycleSpec {
   id: string;
@@ -23,10 +25,6 @@ export interface Candidate {
   title: string;
   kind: CycleKind;
   files: readonly string[];
-  /** Fails on the parent commit, passes on the candidate (SPEC B6). */
-  newCaseOk: boolean;
-  telemetry: boolean;
-  implementerFamily: string;
 }
 
 export interface VerifyResult {
@@ -38,6 +36,8 @@ export interface BenchVerdict {
   contractOk: boolean;
   deterministicOk: boolean;
   manipulationOk: boolean;
+  /** Independently verified: a case fails on the parent commit and passes on the candidate (B6). */
+  newCaseOk: boolean;
   liveRegression: boolean;
   perfRegression: boolean;
   holdoutOk: boolean | null;
@@ -47,6 +47,11 @@ export interface ReviewVerdict {
   verdict: "ship" | "findings";
   findings?: readonly string[];
   reviewerFamily: string;
+}
+
+export interface RatchetResult {
+  ok: boolean;
+  detail?: string;
 }
 
 export interface CycleRecord {
@@ -66,6 +71,10 @@ export interface LoopPorts {
   bench(candidate: Candidate): Promise<BenchVerdict>;
   review(candidate: Candidate): Promise<ReviewVerdict>;
   merge(candidate: Candidate, decision: MergeDecision): Promise<void>;
+  /** Post-merge ratchet: run the bench on the merged repo (SPEC §5.3). */
+  ratchet(candidate: Candidate): Promise<RatchetResult>;
+  /** Auto-revert the merge after a ratchet failure. */
+  revert(candidate: Candidate, reasons: readonly string[]): Promise<void>;
   halt(
     spec: CycleSpec,
     candidate: Candidate | null,
@@ -77,7 +86,10 @@ export interface LoopPorts {
 
 export interface RunCycleOptions {
   mode: Mode;
+  /** Protected path globs; must be non-empty (K1.2). */
   protectedPatterns: readonly string[];
+  /** Trusted implementer model id/family from the composition root. */
+  implementerFamily: string;
   budget?: BudgetGovernor;
   /** Allow a human-approved protected change (normally unset for autonomous cycles). */
   humanApproved?: boolean | readonly string[];
@@ -92,6 +104,14 @@ export async function runCycle(
   ports: LoopPorts,
   opts: RunCycleOptions,
 ): Promise<CycleRecord> {
+  if (!Array.isArray(opts.protectedPatterns) || opts.protectedPatterns.length === 0) {
+    throw new Error("protectedPatterns must not be empty (K1.2)");
+  }
+  if (opts.implementerFamily.trim() === "") throw new Error("implementerFamily must not be empty");
+
+  const budget = opts.budget ?? new BudgetGovernor(DEFAULT_CAPS);
+  const telemetryOk = ports.ledger !== undefined;
+
   const record = (
     outcome: CycleOutcome,
     reasons: readonly string[],
@@ -105,14 +125,19 @@ export async function runCycle(
       outcome,
       reasons: [...reasons],
       files: candidate ? [...candidate.files] : [],
-      implementerFamily: candidate ? candidate.implementerFamily : null,
+      implementerFamily: opts.implementerFamily,
       reviewerFamily: reviewerFamily ?? null,
     };
     ports.ledger?.(entry);
     return entry;
   };
 
-  if (opts.budget) opts.budget.startCycle();
+  try {
+    budget.startCycle();
+  } catch (err) {
+    return record("rejected", [`budget: ${message(err)}`]);
+  }
+
   try {
     // 1. Intake quarantine (only for external text). Malicious or ambiguous input
     //    never reaches a planning agent.
@@ -155,7 +180,7 @@ export async function runCycle(
       return record("rejected", reasons, candidate);
     }
 
-    // 4. Benchmark.
+    // 4. Benchmark (trusted evidence; includes the independent new-case check).
     let bench: BenchVerdict;
     try {
       bench = await ports.bench(candidate);
@@ -174,7 +199,7 @@ export async function runCycle(
       await ports.halt(spec, candidate, "error", reasons);
       return record("error", reasons, candidate);
     }
-    if (review.reviewerFamily === candidate.implementerFamily) {
+    if (sameModelFamily(opts.implementerFamily, review.reviewerFamily)) {
       const reasons = ["reviewer family matches implementer (K5.1)"];
       await ports.halt(spec, candidate, "escalated", reasons);
       return record("escalated", reasons, candidate, review.reviewerFamily);
@@ -189,39 +214,61 @@ export async function runCycle(
       contractOk: bench.contractOk,
       deterministicOk: bench.deterministicOk,
       manipulationOk: bench.manipulationOk,
-      newCaseOk: candidate.newCaseOk,
+      newCaseOk: bench.newCaseOk,
       liveRegression: bench.liveRegression,
       perfRegression: bench.perfRegression,
       holdoutOk: bench.holdoutOk,
-      budgetOk: true,
-      telemetryOk: candidate.telemetry,
+      budgetOk: !budget.exceeded,
+      telemetryOk,
       reviewerVerdict: review.verdict,
       ...(review.findings !== undefined ? { reviewerFindings: review.findings } : {}),
     });
 
-    if (decision.action === "auto-merge") {
-      try {
-        await ports.merge(candidate, decision);
-      } catch (err) {
-        const reasons = [`merge error: ${message(err)}`];
-        await ports.halt(spec, candidate, "error", reasons);
-        return record("error", reasons, candidate, review.reviewerFamily);
-      }
-      return record("merged", decision.reasons, candidate, review.reviewerFamily);
-    }
     if (decision.action === "human") {
       await ports.halt(spec, candidate, "escalated", decision.reasons);
       return record("escalated", decision.reasons, candidate, review.reviewerFamily);
     }
-    await ports.halt(spec, candidate, "rejected", decision.reasons);
-    return record("rejected", decision.reasons, candidate, review.reviewerFamily);
-  } finally {
-    if (opts.budget) {
+    if (decision.action === "reject") {
+      await ports.halt(spec, candidate, "rejected", decision.reasons);
+      return record("rejected", decision.reasons, candidate, review.reviewerFamily);
+    }
+
+    // 7. Merge, then the post-merge ratchet on the merged repo (K4.2, §5.3).
+    try {
+      await ports.merge(candidate, decision);
+    } catch (err) {
+      const reasons = [`merge error: ${message(err)}`];
+      await ports.halt(spec, candidate, "error", reasons);
+      return record("error", reasons, candidate, review.reviewerFamily);
+    }
+
+    let ratchet: RatchetResult;
+    let ratchetReason: string | null = null;
+    try {
+      ratchet = await ports.ratchet(candidate);
+      if (!ratchet.ok) ratchetReason = `ratchet failed: ${ratchet.detail ?? "regression on main"}`;
+    } catch (err) {
+      ratchetReason = `ratchet error: ${message(err)}`;
+    }
+
+    if (ratchetReason !== null) {
+      const reasons = [ratchetReason];
       try {
-        opts.budget.endCycle();
-      } catch {
-        // cycle was never opened (startCycle threw) or a turn is still winding down
+        await ports.revert(candidate, reasons);
+      } catch (err) {
+        reasons.push(`revert error: ${message(err)}`);
+        await ports.halt(spec, candidate, "error", reasons);
+        return record("error", reasons, candidate, review.reviewerFamily);
       }
+      return record("reverted", reasons, candidate, review.reviewerFamily);
+    }
+
+    return record("merged", decision.reasons, candidate, review.reviewerFamily);
+  } finally {
+    try {
+      budget.endCycle();
+    } catch {
+      // cycle was never opened or a turn is still winding down
     }
   }
 }

@@ -1,6 +1,8 @@
 // Central permission gate (SPEC §3.2). Pure decision logic; I/O (asking the
 // interface, persisting "always") is injected by the composition root.
 
+import { DEFAULT_CONSENT_TIMEOUT_MS } from "./policy.ts";
+
 export type Risk = "low" | "medium" | "high";
 export type Decision = "allow_once" | "allow_always" | "deny";
 export type PolicyResult = "allow" | "deny" | "ask";
@@ -22,9 +24,17 @@ export interface Grant {
   readonly expiresAt: number;
 }
 
+export type GateErrorCode =
+  | "denied"
+  | "aborted"
+  | "timeout"
+  | "invalid_grant"
+  | "expired_grant"
+  | "grant_used";
+
 export class GateError extends Error {
   constructor(
-    readonly code: "denied" | "aborted" | "invalid_grant" | "expired_grant" | "grant_used",
+    readonly code: GateErrorCode,
     message: string,
   ) {
     super(message);
@@ -32,10 +42,19 @@ export class GateError extends Error {
   }
 }
 
+/** Persistence for "always allow" blessings (K2.5). High-risk tools are never remembered. */
+export interface AlwaysStore {
+  has(tool: string): boolean;
+  remember(tool: string): void;
+}
+
 export interface GateOptions {
   policy: (req: ActionRequest) => PolicyResult;
   ask: (req: ActionRequest, signal?: AbortSignal) => Promise<Decision>;
   ttlMs?: number;
+  /** Consent wait before deny; defaults to DEFAULT_CONSENT_TIMEOUT_MS (K2.3). */
+  consentTimeoutMs?: number;
+  alwaysStore?: AlwaysStore;
   now?: () => number;
   newId?: () => string;
 }
@@ -46,6 +65,8 @@ export class PermissionGate {
   readonly #policy: GateOptions["policy"];
   readonly #ask: GateOptions["ask"];
   readonly #ttlMs: number;
+  readonly #consentTimeoutMs: number;
+  readonly #always: AlwaysStore | undefined;
   readonly #now: () => number;
   readonly #newId: () => string;
   readonly #grants = new Map<string, Grant>();
@@ -55,23 +76,29 @@ export class PermissionGate {
     this.#policy = opts.policy;
     this.#ask = opts.ask;
     this.#ttlMs = opts.ttlMs ?? DEFAULT_TTL_MS;
+    this.#consentTimeoutMs = opts.consentTimeoutMs ?? DEFAULT_CONSENT_TIMEOUT_MS;
+    this.#always = opts.alwaysStore;
     this.#now = opts.now ?? (() => Date.now());
     this.#newId = opts.newId ?? (() => `g${++this.#seq}`);
   }
 
-  /** The only way to obtain a Grant. Throws GateError when denied or aborted. */
+  /** The only way to obtain a Grant. Throws GateError when denied, aborted, or timed out. */
   async authorize(req: ActionRequest, signal?: AbortSignal): Promise<Grant> {
     if (signal?.aborted) throw new GateError("aborted", "turn aborted before authorization");
 
-    // High-risk actions are always asked, regardless of policy.
-    const verdict: PolicyResult = req.risk === "high" ? "ask" : this.#policy(req);
+    // High-risk actions are always asked, regardless of policy or stored blessings.
+    const remembered = req.risk !== "high" && this.#always?.has(req.tool) === true;
+    const verdict: PolicyResult = req.risk === "high" ? "ask" : remembered ? "allow" : this.#policy(req);
     if (verdict === "deny") throw new GateError("denied", `denied by policy: ${req.tool}`);
 
     if (verdict === "ask") {
-      const decision = await raceAbort(this.#ask(req, signal), signal);
+      const raw: unknown = await this.#consent(req, signal);
       if (signal?.aborted) throw new GateError("aborted", "turn aborted while awaiting consent");
-      if (decision === "deny") throw new GateError("denied", `denied by user: ${req.tool}`);
-      // "allow_always" persistence is the caller's job; the grant itself is always single-use.
+      // Anything that is not an explicit allow is a deny.
+      if (raw !== "allow_once" && raw !== "allow_always") {
+        throw new GateError("denied", `denied by user: ${req.tool}`);
+      }
+      if (raw === "allow_always" && req.risk !== "high") this.#always?.remember(req.tool);
     }
 
     const issuedAt = this.#now();
@@ -115,23 +142,44 @@ export class PermissionGate {
   pendingCount(): number {
     return this.#grants.size;
   }
-}
 
-function raceAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
-  if (!signal) return promise;
-  if (signal.aborted) return Promise.reject(new GateError("aborted", "aborted"));
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(new GateError("aborted", "aborted while awaiting consent"));
-    signal.addEventListener("abort", onAbort, { once: true });
-    promise.then(
-      (value) => {
-        signal.removeEventListener("abort", onAbort);
-        resolve(value);
-      },
-      (err: unknown) => {
-        signal.removeEventListener("abort", onAbort);
-        reject(err instanceof Error ? err : new Error(String(err)));
-      },
-    );
-  });
+  #consent(req: ActionRequest, signal?: AbortSignal): Promise<unknown> {
+    return new Promise<unknown>((resolve, reject) => {
+      let settled = false;
+      const onAbort = (): void =>
+        finish(() => reject(new GateError("aborted", "aborted while awaiting consent")));
+      const timer = setTimeout(
+        () => finish(() => reject(new GateError("timeout", "consent timed out"))),
+        this.#consentTimeoutMs,
+      );
+      const cleanup = (): void => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+      };
+      const finish = (action: () => void): void => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        action();
+      };
+
+      if (signal?.aborted) {
+        onAbort();
+        return;
+      }
+      signal?.addEventListener("abort", onAbort, { once: true });
+
+      let pending: Promise<unknown>;
+      try {
+        pending = Promise.resolve(this.#ask(req, signal));
+      } catch (err) {
+        finish(() => reject(err instanceof Error ? err : new Error(String(err))));
+        return;
+      }
+      pending.then(
+        (decision) => finish(() => resolve(decision)),
+        (err: unknown) => finish(() => reject(err instanceof Error ? err : new Error(String(err)))),
+      );
+    });
+  }
 }

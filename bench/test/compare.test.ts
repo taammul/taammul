@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { compareScorecards } from "../src/compare.ts";
-import { LAYER_IDS, type CheckResult, type LayerId, type LayerResult, type Scorecard } from "../src/types.ts";
+import { LAYER_IDS, summarizeLayer, type CheckResult, type LayerId, type LayerResult, type Scorecard } from "../src/types.ts";
 
 function layer(id: LayerId, checks: CheckResult[]): LayerResult {
   const passed = checks.filter((c) => c.passed && !c.skipped).length;
@@ -65,4 +65,14 @@ test("comparing across bench versions is refused", () => {
   const base = card({ L2: [ok("a")] }, "v1");
   const cand = card({ L2: [ok("a")] }, "v2");
   assert.throws(() => compareScorecards(base, cand), /across bench versions/);
+});
+
+test("summarizeLayer: empty and all-skipped layers are not green by default", () => {
+  assert.equal(summarizeLayer("L2", [], 0).ok, false);
+  const skippedOnly = summarizeLayer("L4", [skip("live", "L4")], 0);
+  assert.equal(skippedOnly.ok, false);
+  assert.equal(skippedOnly.skipped, 1);
+  assert.equal(summarizeLayer("L4", [skip("live", "L4")], 0, { allowAllSkipped: true }).ok, true);
+  assert.equal(summarizeLayer("L2", [ok("a", "L2"), bad("b", "x", "L2")], 0).ok, false);
+  assert.equal(summarizeLayer("L2", [ok("a", "L2")], 0).ok, true);
 });

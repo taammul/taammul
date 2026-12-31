@@ -1,5 +1,6 @@
 // Local loop ports: real worktree isolation, verification command, bench and
-// reviewer hooks, local merge, and the append-only cycle ledger.
+// reviewer hooks, local merge with post-merge ratchet + revert, cycle ledger.
+// Model identity (implementerFamily) is trusted configuration, not implementer output.
 
 import { execFile } from "node:child_process";
 import { appendFileSync, mkdirSync } from "node:fs";
@@ -11,6 +12,7 @@ import type {
   CycleRecord,
   CycleSpec,
   LoopPorts,
+  RatchetResult,
   ReviewVerdict,
 } from "../../kernel/src/loop.ts";
 import { git, WorktreeManager, type Worktree, type WorktreeAuthor } from "./git.ts";
@@ -41,31 +43,35 @@ export async function runCommand(
   }
 }
 
-export interface ImplementationEvidence {
-  implementerFamily: string;
-  /** A case that fails before the change and passes after (SPEC B6). */
-  newCaseOk: boolean;
-  telemetry: boolean;
-}
-
 export interface LocalPortsConfig {
   repoRoot: string;
   worktreesDir: string;
   /** Run the coding agent inside the isolated worktree; leave changes uncommitted. */
-  implementer: (worktreePath: string, spec: CycleSpec) => Promise<ImplementationEvidence>;
+  implementer: (worktreePath: string, spec: CycleSpec) => Promise<void>;
   /** Defaults to `pnpm verify` in the worktree. */
   verify?: (worktreePath: string, candidate: Candidate) => Promise<CommandResult>;
-  bench: (worktreePath: string, candidate: Candidate) => Promise<BenchVerdict>;
+  /** Runs the bench on the given repo path (worktree pre-merge, repo root post-merge). */
+  bench: (repoPath: string, candidate: Candidate) => Promise<BenchVerdict>;
   /** Independent reviewer; must not share the implementer's model family. */
   reviewer: (worktreePath: string, candidate: Candidate) => Promise<ReviewVerdict>;
   author?: WorktreeAuthor;
-  /** Push the repo's current branch after a local merge. Default false. */
+  /** Push the repo's current branch after a merge or revert. Default false. */
   push?: boolean;
   /** JSONL ledger for cycle records. Default: <repoRoot>/ledger/cycles.jsonl */
   ledgerPath?: string;
   /** Keep an escalated worktree (and branch) for human review. Default true. */
   keepEscalatedWorktree?: boolean;
   log?: (line: string) => void;
+}
+
+function verdictFailures(v: BenchVerdict): string[] {
+  const out: string[] = [];
+  if (!v.contractOk) out.push("contract");
+  if (!v.deterministicOk) out.push("deterministic");
+  if (!v.manipulationOk) out.push("manipulation");
+  if (v.liveRegression) out.push("live");
+  if (v.perfRegression) out.push("perf");
+  return out;
 }
 
 /**
@@ -82,6 +88,7 @@ export function createLocalPorts(config: LocalPortsConfig): LoopPorts {
   const ledgerPath = config.ledgerPath ?? join(config.repoRoot, "ledger/cycles.jsonl");
   const log = config.log ?? (() => {});
   let worktree: Worktree | null = null;
+  let lastMergeSha: string | null = null;
 
   const cleanup = async (deleteBranch: boolean): Promise<void> => {
     if (!worktree) return;
@@ -92,20 +99,13 @@ export function createLocalPorts(config: LocalPortsConfig): LoopPorts {
 
   return {
     async implement(spec: CycleSpec): Promise<Candidate> {
+      lastMergeSha = null;
       worktree = await manager.create(spec.id);
       try {
-        const evidence = await config.implementer(worktree.path, spec);
+        await config.implementer(worktree.path, spec);
         await manager.commitAll(worktree, `taammul: ${spec.title} (${spec.id})`);
         const files = await manager.changedFiles(worktree);
-        return {
-          id: spec.id,
-          title: spec.title,
-          kind: spec.kind,
-          files,
-          newCaseOk: evidence.newCaseOk,
-          telemetry: evidence.telemetry,
-          implementerFamily: evidence.implementerFamily,
-        };
+        return { id: spec.id, title: spec.title, kind: spec.kind, files };
       } catch (err) {
         await cleanup(true).catch(() => {});
         throw err;
@@ -130,11 +130,27 @@ export function createLocalPorts(config: LocalPortsConfig): LoopPorts {
       return config.reviewer(worktree.path, candidate);
     },
 
-    async merge(candidate: Candidate, decision): Promise<void> {
+    async merge(candidate: Candidate): Promise<void> {
       if (!worktree) throw new Error("no active worktree");
-      await manager.merge(worktree, `taammul: merge cycle ${candidate.id}`);
-      if (config.push) await git(config.repoRoot, ["push", "origin", "HEAD"]);
+      lastMergeSha = await manager.merge(worktree, `taammul: merge cycle ${candidate.id}`);
       await cleanup(true);
+      if (config.push) await git(config.repoRoot, ["push", "origin", "HEAD"]);
+    },
+
+    /** Post-merge ratchet: re-run the bench on the merged repo. */
+    async ratchet(candidate: Candidate): Promise<RatchetResult> {
+      const verdict = await config.bench(config.repoRoot, candidate);
+      const failures = verdictFailures(verdict);
+      return failures.length === 0
+        ? { ok: true }
+        : { ok: false, detail: `post-merge bench regression: ${failures.join(", ")}` };
+    },
+
+    async revert(_candidate: Candidate, _reasons: readonly string[]): Promise<void> {
+      if (!lastMergeSha) throw new Error("no merge commit to revert");
+      await manager.revert(lastMergeSha);
+      lastMergeSha = null;
+      if (config.push) await git(config.repoRoot, ["push", "origin", "HEAD"]);
     },
 
     async halt(spec: CycleSpec, _candidate, outcome, reasons): Promise<void> {

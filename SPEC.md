@@ -61,8 +61,8 @@ offered options; anything else is treated as `deny`. `risk` is `low | medium | h
 - **K1.2** `kernel/protected-paths` lists protected globs; default set is in CONSTITUTION §2.
 - **K1.3** In `gated`, any change matching a protected path MUST NOT merge without human approval;
   the loop's own merge credential lacks permission to do so (enforced by repo ruleset, not trust).
-- **K1.4** In `bootstrap`, the loop may merge everything except changes to `kernel/mode` and
-  `LICENSE*`.
+- **K1.4** In `bootstrap`, the loop may merge everything except the always-human paths
+  (`kernel/mode`, `CONSTITUTION.md`, `LICENSE*`), dependency manifests, and secret files.
 
 ### 3.2 Permission gate
 

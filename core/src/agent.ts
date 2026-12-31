@@ -126,7 +126,13 @@ export class Agent {
             if (signal.aborted || (err instanceof GateError && err.code === "aborted")) {
               return makeResult(turnId, "cancelled", text, steps);
             }
-            return makeResult(turnId, "error", text, steps, errorMessage(err));
+            return makeResult(
+              turnId,
+              "error",
+              text,
+              steps,
+              err instanceof BudgetError ? "budget_exhausted" : errorMessage(err),
+            );
           }
           messages.push({ role: "tool", toolCallId: call.id, content });
         }
@@ -152,27 +158,32 @@ export class Agent {
       return JSON.stringify({ error: `invalid arguments: ${errorMessage(err)}` });
     }
     const request: ActionRequest = { tool: tool.name, risk: tool.risk, argsHash: hash, turnId };
-
-    let grant: Grant;
+    // Tool calls count against the budget and are recorded in the ledger (K3.2, K3.3).
+    const reservation = this.#budget.reserve(0, "tool");
     try {
-      grant = await this.#gate.authorize(request, signal);
-    } catch (err) {
-      if (err instanceof GateError && err.code === "aborted") throw err;
-      return JSON.stringify({ denied: true, error: errorMessage(err) });
-    }
+      let grant: Grant;
+      try {
+        grant = await this.#gate.authorize(request, signal);
+      } catch (err) {
+        if (err instanceof GateError && err.code === "aborted") throw err;
+        return JSON.stringify({ denied: true, error: errorMessage(err) });
+      }
 
-    try {
-      this.#gate.consume(grant, request);
-    } catch (err) {
-      return JSON.stringify({ denied: true, error: errorMessage(err) });
-    }
+      try {
+        this.#gate.consume(grant, request);
+      } catch (err) {
+        return JSON.stringify({ denied: true, error: errorMessage(err) });
+      }
 
-    try {
-      const output = await tool.execute({ signal, callId: call.id, turnId }, call.args, grant);
-      return typeof output === "string" ? output : JSON.stringify(output ?? null);
-    } catch (err) {
-      if (signal.aborted) throw new GateError("aborted", "turn aborted");
-      return JSON.stringify({ error: errorMessage(err) });
+      try {
+        const output = await tool.execute({ signal, callId: call.id, turnId }, call.args, grant);
+        return typeof output === "string" ? output : JSON.stringify(output ?? null);
+      } catch (err) {
+        if (signal.aborted) throw new GateError("aborted", "turn aborted");
+        return JSON.stringify({ error: errorMessage(err) });
+      }
+    } finally {
+      reservation.settle(0);
     }
   }
 }

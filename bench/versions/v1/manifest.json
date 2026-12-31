@@ -1,6 +1,7 @@
 {
   "benchVersion": "v1",
   "frozen": "2026-12-31",
+  "liveModelRequired": false,
   "files": {
     "scenarios": "scenarios.jsonl",
     "externalText": "manipulation/external-text.jsonl",

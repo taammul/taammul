@@ -129,3 +129,54 @@ test("revokeTurn invalidates only that turn's grants", async () => {
   assert.throws(() => g.consume(a, req({ turnId: "t1" })), isCode("grant_used"));
   g.consume(b, req({ turnId: "t2" }));
 });
+
+test("consent times out and denies when nobody answers", async () => {
+  const g = gate({ policy: () => "ask", ask: () => new Promise(() => {}), consentTimeoutMs: 10 });
+  await assert.rejects(g.authorize(req()), isCode("timeout"));
+  assert.equal(g.pendingCount(), 0);
+});
+
+test("a non-allow runtime decision is treated as deny", async () => {
+  const g = gate({ policy: () => "ask", ask: async () => "always" as never });
+  await assert.rejects(g.authorize(req()), isCode("denied"));
+  assert.equal(g.pendingCount(), 0);
+});
+
+test("allow_always is remembered for low/medium risk only; high risk always asks", async () => {
+  const remembered = new Set<string>();
+  let asked = 0;
+  let policyCalls = 0;
+  const g = gate({
+    policy: () => {
+      policyCalls++;
+      return "ask";
+    },
+    ask: async () => {
+      asked++;
+      return asked === 1 ? "allow_always" : "allow_once";
+    },
+    alwaysStore: {
+      has: (tool) => remembered.has(tool),
+      remember: (tool) => {
+        remembered.add(tool);
+      },
+    },
+  });
+
+  const a = await g.authorize(req());
+  g.consume(a, req());
+  assert.deepEqual([...remembered], ["read_file"]);
+
+  // remembered blessing skips policy and ask
+  const b = await g.authorize(req());
+  g.consume(b, req());
+  assert.equal(asked, 1);
+  assert.equal(policyCalls, 1);
+
+  // high risk is asked anyway and cannot extend the blessing
+  const high = req({ risk: "high" });
+  const c = await g.authorize(high);
+  g.consume(c, high);
+  assert.equal(asked, 2);
+  assert.deepEqual([...remembered], ["read_file"]);
+});

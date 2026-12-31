@@ -245,7 +245,8 @@ test("budget cap stops the turn with budget_exhausted and releases the turn", as
   assert.equal(result.reason, "error");
   assert.equal(result.error, "budget_exhausted");
   assert.equal(result.steps, 1);
-  assert.equal(executed, 1);
+  // the model call used the only slot; the tool call was refused before executing
+  assert.equal(executed, 0);
   // the turn was closed in finally: a new turn can start
   assert.doesNotThrow(() => {
     budget.startTurn();

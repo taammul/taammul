@@ -156,7 +156,14 @@ export function attachBrain(channel: BrainChannel, opts: BrainOptions): BrainCon
 
     if (result.text !== "") send({ v: 0, type: "turn.delta", turnId, text: result.text });
     if (result.reason === "error" && result.error !== undefined) {
-      send({ v: 0, type: "error", code: "turn_error", message: result.error, fatal: false });
+      const exhausted = result.error === "budget_exhausted";
+      send({
+        v: 0,
+        type: "error",
+        code: exhausted ? "budget_exhausted" : "turn_error",
+        message: exhausted ? "budget exhausted" : result.error,
+        fatal: false,
+      });
     }
     send({ v: 0, type: "turn.completed", turnId, reason: result.reason });
 
@@ -177,6 +184,15 @@ export function attachBrain(channel: BrainChannel, opts: BrainOptions): BrainCon
       msg = validateInbound(raw);
     } catch (err) {
       const pe = err instanceof ProtocolError ? err : new ProtocolError("invalid_message", String(err));
+      // A malformed permission response still resolves its pending ask as denied (P2/P3).
+      const rawRecord =
+        typeof raw === "object" && raw !== null && !Array.isArray(raw)
+          ? (raw as Record<string, unknown>)
+          : null;
+      if (rawRecord?.["type"] === "permission.response" && typeof rawRecord["requestId"] === "string") {
+        const ask = pendingAsks.get(rawRecord["requestId"]);
+        if (ask) ask.resolve("deny");
+      }
       send({ v: 0, type: "error", code: pe.code, message: pe.message, fatal: false });
       return;
     }

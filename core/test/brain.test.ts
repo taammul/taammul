@@ -436,6 +436,42 @@ test("budget exhaustion surfaces as turn_error budget_exhausted", async () => {
   assert.equal(completed.reason, "error");
   const err = findError(events);
   assert.ok(err && err.type === "error");
-  assert.equal(err.code, "turn_error");
-  assert.equal(err.message, "budget_exhausted");
+  assert.equal(err.code, "budget_exhausted");
+  assert.equal(err.message, "budget exhausted");
+});
+
+test("a malformed permission response still resolves the pending ask as deny", async () => {
+  let executed = 0;
+  const provider = scriptedProvider([
+    { toolCalls: [{ id: "c1", name: "echo", args: { msg: "hi" } }] },
+    { text: "ok, skipped" },
+  ]);
+  const { events, hello, input, send } = setup({
+    model: provider,
+    tools: [
+      echoTool({
+        execute: async () => {
+          executed++;
+          return "hi";
+        },
+      }),
+    ],
+    policy: () => "ask",
+  });
+  await hello();
+  input("go");
+  const req = await until(
+    () => events.find((e): e is PermissionRequestMessage => e.type === "permission.request"),
+  );
+  // invalid decision enum: rejected by the validator, but must still deny the pending ask
+  send({ v: 0, type: "permission.response", id: "bad", requestId: req.requestId, decision: "always" });
+  const err = await until(() => findError(events));
+  assert.equal(err.code, "invalid_message");
+  const completed = await until(() => events.find((e) => e.type === "turn.completed"));
+  assert.ok(completed && completed.type === "turn.completed");
+  assert.equal(completed.reason, "completed");
+  assert.equal(executed, 0);
+  const toolMsg = provider.calls[1]?.messages.find((m) => m.role === "tool");
+  assert.equal(JSON.parse(toolMsg?.content ?? "{}").denied, true);
+  await until(() => isIdle(events.at(-1)));
 });

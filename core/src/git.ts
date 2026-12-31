@@ -99,22 +99,41 @@ export class WorktreeManager {
     await git(worktree.path, [...this.#identityArgs(), "commit", "-m", message]);
   }
 
-  /** Files changed between the worktree base commit and its HEAD. */
+  /**
+   * Files changed between the worktree base commit and its HEAD.
+   * `--no-renames -z`: a rename reports both the old (possibly protected) path
+   * and the new one, and paths are NUL-separated and unquoted (non-ASCII safe).
+   */
   async changedFiles(worktree: Worktree): Promise<string[]> {
-    const { stdout } = await git(worktree.path, ["diff", "--name-only", worktree.baseSha, "HEAD"]);
-    return stdout
-      .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => line !== "");
+    const { stdout } = await git(worktree.path, [
+      "diff",
+      "--name-only",
+      "--no-renames",
+      "-z",
+      worktree.baseSha,
+      "HEAD",
+    ]);
+    return stdout.split("\0").filter((path) => path !== "");
   }
 
-  /** Merge the cycle branch into the repo's current branch. */
-  async merge(worktree: Worktree, message: string): Promise<void> {
+  /** Merge the cycle branch into the repo's current branch; returns the merge commit sha. */
+  async merge(worktree: Worktree, message: string): Promise<string> {
     try {
       await git(this.#repoRoot, [...this.#identityArgs(), "merge", "--no-ff", worktree.branch, "-m", message]);
     } catch (err) {
       // Never leave the repo in a conflicted merge state.
       await git(this.#repoRoot, ["merge", "--abort"], { allowFailure: true });
+      throw err;
+    }
+    return (await git(this.#repoRoot, ["rev-parse", "HEAD"])).stdout.trim();
+  }
+
+  /** Revert a merge commit on the repo's current branch (post-merge ratchet). */
+  async revert(mergeSha: string): Promise<void> {
+    try {
+      await git(this.#repoRoot, [...this.#identityArgs(), "revert", "--no-edit", "-m", "1", mergeSha]);
+    } catch (err) {
+      await git(this.#repoRoot, ["revert", "--abort"], { allowFailure: true });
       throw err;
     }
   }

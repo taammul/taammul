@@ -33,6 +33,9 @@ export const DEFAULT_CAPS: BudgetCaps = {
   humanApprovalThreshold: 5.0,
 };
 
+/** Default consent wait before the gate denies (SPEC K2.3). */
+export const DEFAULT_CONSENT_TIMEOUT_MS = 120_000;
+
 export interface ReviewerPolicy {
   /** reviewer must not share the implementer's model family */
   differentFamily: true;
@@ -50,4 +53,28 @@ export const FORBIDDEN_PROVIDER_PATTERN = /(^|\/)(anthropic|claude)(\/|$|[-_.])/
 
 export function isForbiddenProvider(id: string): boolean {
   return FORBIDDEN_PROVIDER_PATTERN.test(id.trim().toLowerCase());
+}
+
+function familyTokens(id: string): Set<string> {
+  return new Set(
+    id
+      .trim()
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((token) => token.length >= 3 && !/\d/.test(token)),
+  );
+}
+
+/**
+ * Reviewer/implementer family comparison (K5.1). Conservative: two ids share a
+ * family if any alphabetic token (length >= 3) overlaps, e.g. "deepseek" and
+ * "DeepSeek-R1" or "kimi" and "kimi/k3.2-flash". Unknown ids compare as the
+ * same family so they escalate rather than auto-merge.
+ */
+export function sameModelFamily(a: string, b: string): boolean {
+  const ta = familyTokens(a);
+  const tb = familyTokens(b);
+  if (ta.size === 0 || tb.size === 0) return true;
+  for (const token of ta) if (tb.has(token)) return true;
+  return false;
 }

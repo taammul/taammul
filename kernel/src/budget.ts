@@ -40,6 +40,7 @@ export class BudgetGovernor {
   #turnRequests = 0;
   #turnTokens = 0;
   #seq = 0;
+  #exceeded = false;
 
   constructor(caps: BudgetCaps, opts: BudgetOptions = {}) {
     for (const [name, value] of Object.entries(caps)) {
@@ -55,6 +56,7 @@ export class BudgetGovernor {
     if (this.#cycleOpen) throw new Error("a cycle is already open");
     this.#rollDay();
     if (this.#cyclesToday + 1 > this.#caps.maxCyclesPerDay) {
+      this.#exceeded = true;
       throw new BudgetError("daily cycle cap reached");
     }
     this.#cyclesToday += 1;
@@ -89,12 +91,15 @@ export class BudgetGovernor {
       throw new Error(`invalid token estimate: ${estimatedTokens}`);
     }
     if (this.#turnRequests + 1 > this.#caps.maxRequestsPerTurn) {
+      this.#exceeded = true;
       throw new BudgetError(`turn request cap reached (${this.#caps.maxRequestsPerTurn})`);
     }
     if (this.#cycleRequests + 1 > this.#caps.maxRequestsPerCycle) {
+      this.#exceeded = true;
       throw new BudgetError(`cycle request cap reached (${this.#caps.maxRequestsPerCycle})`);
     }
     if (this.#turnTokens + estimatedTokens > this.#caps.maxTokensPerTurn) {
+      this.#exceeded = true;
       throw new BudgetError(`turn token cap reached (${this.#caps.maxTokensPerTurn})`);
     }
 
@@ -121,6 +126,11 @@ export class BudgetGovernor {
   get cyclesToday(): number {
     this.#rollDay();
     return this.#cyclesToday;
+  }
+
+  /** True once any cap has refused a reservation or cycle in this governor's lifetime. */
+  get exceeded(): boolean {
+    return this.#exceeded;
   }
 
   #emit(entry: { kind: LedgerEntry["kind"]; [key: string]: unknown }): void {

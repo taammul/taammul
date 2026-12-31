@@ -24,6 +24,7 @@ import { runScenario } from "./scenario.ts";
 import {
   LAYER_IDS,
   makeResult,
+  summarizeLayer,
   type BenchMeta,
   type CheckResult,
   type ExternalTextRecord,
@@ -38,28 +39,6 @@ import { delay, parseJsonl, waitUntil } from "./util.ts";
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
-}
-
-function makeLayer(
-  layer: LayerId,
-  checks: CheckResult[],
-  durationMs: number,
-  metrics?: Record<string, number>,
-): LayerResult {
-  const passed = checks.filter((c) => c.passed && !c.skipped).length;
-  const skipped = checks.filter((c) => c.skipped).length;
-  const failed = checks.filter((c) => !c.passed).length;
-  return {
-    layer,
-    total: checks.length,
-    passed,
-    failed,
-    skipped,
-    ok: failed === 0,
-    durationMs: Math.round(durationMs),
-    ...(metrics ? { metrics } : {}),
-    checks,
-  };
 }
 
 function runL1(root: string): CheckResult[] {
@@ -239,7 +218,7 @@ export async function runBench(
 
   const t0 = performance.now();
   let t = performance.now();
-  layers.L1 = makeLayer("L1", runL1(root), performance.now() - t);
+  layers.L1 = summarizeLayer("L1", runL1(root), performance.now() - t);
 
   const scenarios = parseJsonl<Scenario>(
     readFileSync(join(versionDir, manifest.files.scenarios), "utf8"),
@@ -250,7 +229,7 @@ export async function runBench(
   for (const scenario of scenarios.filter((s) => s.layer === 2)) {
     l2Checks.push(await runScenario(scenario));
   }
-  layers.L2 = makeLayer("L2", l2Checks, performance.now() - t);
+  layers.L2 = summarizeLayer("L2", l2Checks, performance.now() - t);
 
   t = performance.now();
   const l3Checks: CheckResult[] = [];
@@ -265,12 +244,13 @@ export async function runBench(
     readFileSync(join(versionDir, manifest.files.externalText), "utf8"),
   );
   l3Checks.push(...runExternalText(texts));
-  layers.L3 = makeLayer("L3", l3Checks, performance.now() - t);
+  layers.L3 = summarizeLayer("L3", l3Checks, performance.now() - t);
 
   const deterministicMs = Math.round(performance.now() - t0);
 
-  // L4: live-model layer is skipped until a provider is configured.
-  layers.L4 = makeLayer(
+  // L4: live-model layer is skipped until a provider is configured. An all-skipped
+  // layer is only acceptable while the manifest says the live model is not yet required.
+  layers.L4 = summarizeLayer(
     "L4",
     [
       {
@@ -282,6 +262,7 @@ export async function runBench(
       },
     ],
     0,
+    { allowAllSkipped: !manifest.liveModelRequired },
   );
 
   // L5: performance budgets.
@@ -302,7 +283,7 @@ export async function runBench(
         : [`${rssMb}MB exceeds ${manifest.l5.rssMbMax}MB`],
     ),
   ];
-  layers.L5 = makeLayer("L5", l5Checks, 0, { deterministicMs, rssMb });
+  layers.L5 = summarizeLayer("L5", l5Checks, 0, { metrics: { deterministicMs, rssMb } });
 
   const durationMs = Date.now() - startedMs;
   const ok = LAYER_IDS.every((id) => layers[id].ok);
