@@ -43,6 +43,8 @@ Baseline = all boxes checked and CONSTITUTION §4 criteria (1)–(7) satisfied.
 
 ## Phase 2 — Process loop
 
+- [x] External calibration arm A (OpenCode baseline): 3 micro tasks with hidden acceptance tests;
+      runner `pnpm external`; baseline report in `ledger/external/` (3/3, 76.2% cache hit, 9 tool calls, 28s)
 - [ ] Telemetry → retro step at cycle end; candidate process changes as PRs
 - [ ] `devbench/` seeded from real development history
 - [ ] Instruction linter live (budget, duplicates, conflict, provenance, ablation)

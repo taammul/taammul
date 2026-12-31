@@ -1,0 +1,1 @@
+Implement `parseConfig(text)` in `src/config.mjs`. Rules: split on newlines; ignore blank lines and lines starting with `#` after trimming; trim whitespace around keys and values; split each remaining line on the first `=` (values may contain `=`); throw an Error if a non-empty, non-comment line has no `=`; later duplicate keys overwrite earlier ones; return a plain object.

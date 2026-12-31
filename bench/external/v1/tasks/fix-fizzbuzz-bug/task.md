@@ -1,0 +1,1 @@
+`src/fizzbuzz.mjs` has a bug: multiples of both 3 and 5 currently produce "Fizz" instead of "FizzBuzz". Fix the bug without changing the function signature or export. All other outputs must stay the same.
