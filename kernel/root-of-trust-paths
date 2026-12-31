@@ -10,3 +10,7 @@ kernel/src/budget.ts
 LICENSE*
 .github/**
 bench/versions/**
+kernel/reviewer-instructions-paths
+core/src/pr-review.ts
+scripts/review-pr.ts
+scripts/setup-reviewer-app.ts
