@@ -40,7 +40,8 @@
     "cycle": "node --import tsx core/src/cycle-cli.ts",
     "verify": "pnpm typecheck && pnpm lint:instructions && pnpm test",
     "lint:instructions": "node --import tsx scripts/lint-instructions.ts",
-    "retro": "node --import tsx scripts/retro-report.ts"
+    "retro": "node --import tsx scripts/retro-report.ts",
+    "devbench": "node --import tsx bench/src/devbench-cli.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

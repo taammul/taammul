@@ -4,9 +4,9 @@
 // Taammul brain agent can implement the same AgentUnderTest interface later.
 
 import { execFile } from "node:child_process";
-import { cp, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
 import {
   deleteOpenCodeSession,
@@ -178,6 +178,7 @@ export function taammulCliAgent(opts: {
 export async function runExternalTask(
   taskDir: string,
   agent: AgentUnderTest,
+  opts: { extraFiles?: Record<string, string> } = {},
 ): Promise<ExternalTaskResult> {
   const taskId = basename(taskDir);
   const startedMs = Date.now();
@@ -201,6 +202,11 @@ export async function runExternalTask(
   try {
     const prompt = (await readFile(join(taskDir, "task.md"), "utf8")).trim();
     await cp(join(taskDir, "repo"), workdir, { recursive: true });
+    for (const [relPath, content] of Object.entries(opts.extraFiles ?? {})) {
+      const target = join(workdir, relPath);
+      await mkdir(dirname(target), { recursive: true });
+      await writeFile(target, content, "utf8");
+    }
     await git(workdir, ["init", "-q", "-b", "main"]);
     await git(workdir, ["config", "user.name", "Bench"]);
     await git(workdir, ["config", "user.email", "bench@example.invalid"]);

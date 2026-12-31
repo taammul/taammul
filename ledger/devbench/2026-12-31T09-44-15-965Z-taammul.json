@@ -1,0 +1,48 @@
+{
+  "ts": "2026-12-31T09:44:15.965Z",
+  "arm": "taammul",
+  "agent": "taammul:cli",
+  "model": "opencode-go/deepseek-v4.1-flash",
+  "instructionsChars": 5346,
+  "droppedRules": [],
+  "tasks": [
+    {
+      "taskId": "cache-hit-rate-denominator",
+      "agentId": "taammul:cli",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "passed": false,
+      "detail": "t-LeAf8W/repo/.acceptance/cache.test.mjs:7:10)\n    Test.runInAsyncScope (node:async_hooks:214:14)\n    Test.run (node:internal/test_runner/test:1047:25)\n    Test.start (node:internal/test_runner/test:944:17)\n    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)\n  ...\n# Subtest: zero total returns 0\nok 2 - zero total returns 0\n  ---\n  duration_ms: 0.069833\n  type: 'test'\n  ...\n1..2\n# tests 2\n# suites 0\n# pass 1\n# fail 1\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 36.947917",
+      "durationMs": 1802,
+      "inputTokens": 2278,
+      "outputTokens": 42,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 0,
+      "cacheHitRate": 0,
+      "toolCalls": 0
+    },
+    {
+      "taskId": "path-sandbox-bug",
+      "agentId": "taammul:cli",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "passed": true,
+      "detail": "acceptance tests passed",
+      "durationMs": 9153,
+      "inputTokens": 5436,
+      "outputTokens": 288,
+      "cacheReadTokens": 4352,
+      "cacheWriteTokens": 0,
+      "cacheHitRate": 0.4446260727421332,
+      "toolCalls": 3
+    }
+  ],
+  "passed": 1,
+  "total": 2,
+  "passRate": 0.5,
+  "inputTokens": 7714,
+  "outputTokens": 330,
+  "cacheReadTokens": 4352,
+  "cacheWriteTokens": 0,
+  "cacheHitRate": 0.3606829106580474,
+  "toolCalls": 3,
+  "durationMs": 10955
+}

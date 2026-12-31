@@ -1,0 +1,1 @@
+`resolveInside(root, target)` in `src/resolveInside.mjs` is meant to resolve `target` against `root` and throw an Error if the result is outside `root`. Its current prefix check is bypassable (for example, a sibling directory whose name starts with `root`). Fix it without changing the export name or signature. An absolute `target` inside `root` must still be accepted.

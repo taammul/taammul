@@ -1,0 +1,1 @@
+`cacheHitRate` in `src/cache.mjs` should return `cacheReadTokens / (inputTokens + cacheReadTokens + cacheWriteTokens)` and `0` when that total is zero. It currently ignores `cacheWriteTokens` in the denominator. Fix it without changing the export name or signature.

@@ -5,6 +5,8 @@
 //   brain-cli --cwd <workspace> --model <provider/model[#variant]> [--auto]
 //             [--max-steps N] [--timeout-ms N]
 
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createNdjsonDecoder, encodeFrame } from "../../protocol/src/codec.ts";
 import type { ProtocolMessage } from "../../protocol/src/index.ts";
 import { DEFAULT_CAPS } from "../../kernel/src/policy.ts";
@@ -82,10 +84,18 @@ const caps = {
 const policy = (req: ActionRequest): "allow" | "deny" | "ask" =>
   auto && (req.risk === "low" || req.risk === "medium") ? "allow" : "ask";
 
+let projectInstructions = "";
+try {
+  const agentsFile = join(cwd, "AGENTS.md");
+  if (existsSync(agentsFile)) projectInstructions = readFileSync(agentsFile, "utf8").trim();
+} catch {
+  projectInstructions = "";
+}
 const systemPrompt = [
   `You are Taammul, a careful coding agent working in the workspace at ${cwd}.`,
   "Use the provided tools to inspect the workspace and make changes. Prefer edit_file for targeted edits and write_file for new files.",
   "When the task is complete, give a short summary as your final answer.",
+  ...(projectInstructions !== "" ? ["", "Project instructions (AGENTS.md):", projectInstructions] : []),
 ].join("\n");
 
 const brain = attachBrain(channel, {
