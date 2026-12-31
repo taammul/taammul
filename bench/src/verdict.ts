@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { BenchVerdict } from "../../kernel/src/loop.ts";
 import { compareScorecards } from "./compare.ts";
+import { verifyNewCase } from "./newcase.ts";
 import type { LayerId, Scorecard } from "./types.ts";
 
 const execFileAsync = promisify(execFile);
@@ -52,13 +53,13 @@ export async function benchVerdictForRepo(
   const card = await runBenchInWorktree(worktreePath);
   const regressions = compareScorecards(baseline, card);
   const regressed = (layer: LayerId): boolean => regressions.some((r) => r.layer === layer);
+  // Independent fail-before check: candidate test/bench cases must fail on the parent.
+  const newCase = await verifyNewCase({ worktreePath, mainRoot: MAIN_ROOT });
   return {
     contractOk: card.layers.L1.ok && !regressed("L1"),
     deterministicOk: card.layers.L2.ok && !regressed("L2"),
     manipulationOk: card.layers.L3.ok && !regressed("L3"),
-    // Fail-before/pass-after verification is not implemented yet: never claim it.
-    // Result: cycles reject instead of auto-merging until the independent check exists.
-    newCaseOk: false,
+    newCaseOk: newCase.ok,
     liveRegression: regressed("L4"),
     perfRegression: regressed("L5"),
     // Private holdout is not wired yet: cycles escalate to a human instead of auto-merging.
