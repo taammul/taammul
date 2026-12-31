@@ -42,3 +42,13 @@ test("sensitive changes escalate: protected, dependency, secret files", () => {
   ]);
   assert.deepEqual(sensitiveChangeReasons(["core/agent.ts", "README.md"], protectedPatterns), []);
 });
+
+test("sensitive changes: added test files are allowed, modified ones still escalate", () => {
+  const patterns = ["bench/**"];
+  const modified = sensitiveChangeReasons(["core/test/stats.test.ts", "core/src/stats.ts"], patterns);
+  assert.deepEqual(modified, ["test:core/test/stats.test.ts"]);
+  const added = sensitiveChangeReasons(["core/test/stats.test.ts", "core/src/stats.ts"], patterns, {
+    addedFiles: ["core/test/stats.test.ts", "core/src/stats.ts"],
+  });
+  assert.deepEqual(added, []);
+});

@@ -25,6 +25,8 @@ export interface Candidate {
   title: string;
   kind: CycleKind;
   files: readonly string[];
+  /** Newly added files (as opposed to modified ones), e.g. a brand-new test file. */
+  addedFiles?: readonly string[];
 }
 
 export interface VerifyResult {
@@ -241,6 +243,7 @@ export async function runCycle(
     const decision = decideMerge({
       mode: opts.mode,
       files: candidate.files,
+      ...(candidate.addedFiles !== undefined ? { addedFiles: candidate.addedFiles } : {}),
       protectedPatterns: opts.protectedPatterns,
       ...(opts.humanApproved !== undefined ? { humanApproved: opts.humanApproved } : {}),
       contractOk: bench.contractOk,
@@ -258,7 +261,7 @@ export async function runCycle(
 
     if (decision.action === "human") {
       await ports.halt(spec, candidate, "escalated", decision.reasons);
-      return record("escalated", decision.reasons, candidate, review.reviewerFamily);
+      return record("escalated", decision.reasons, candidate, review.reviewerFamily, review);
     }
     if (decision.action === "reject") {
       await ports.halt(spec, candidate, "rejected", decision.reasons);

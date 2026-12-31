@@ -120,6 +120,20 @@ export class WorktreeManager {
     return stdout.split("\0").filter((path) => path !== "");
   }
 
+  /** Files newly added between the worktree base commit and its HEAD. */
+  async addedFiles(worktree: Worktree): Promise<string[]> {
+    const { stdout } = await git(worktree.path, [
+      "diff",
+      "--name-only",
+      "--diff-filter=A",
+      "--no-renames",
+      "-z",
+      worktree.baseSha,
+      "HEAD",
+    ]);
+    return stdout.split("\0").filter((path) => path !== "");
+  }
+
   /** Merge the cycle branch into the repo's current branch; returns the merge commit sha. */
   async merge(worktree: Worktree, message: string): Promise<string> {
     try {

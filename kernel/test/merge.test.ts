@@ -113,3 +113,23 @@ test("changes to test files escalate as sensitive (test integrity)", () => {
   assert.equal(decision.action, "human");
   assert.ok(decision.reasons.includes("sensitive:test:core/test/agent.test.ts"), JSON.stringify(decision.reasons));
 });
+
+test("a brand-new test file is not test-integrity escalation; modifying existing tests still is", () => {
+  const added = decideMerge(
+    good({
+      mode: "gated",
+      files: ["core/src/stats.ts", "core/test/stats.test.ts"],
+      addedFiles: ["core/src/stats.ts", "core/test/stats.test.ts"],
+    }),
+  );
+  assert.equal(added.action, "auto-merge");
+  const modified = decideMerge(
+    good({
+      mode: "gated",
+      files: ["core/src/stats.ts", "core/test/stats.test.ts"],
+      addedFiles: ["core/src/stats.ts"],
+    }),
+  );
+  assert.equal(modified.action, "human");
+  assert.ok(modified.reasons.some((r) => r.includes("test:core/test/stats.test.ts")));
+});

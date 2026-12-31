@@ -115,7 +115,14 @@ export function createLocalPorts(config: LocalPortsConfig): LoopPorts {
         await config.implementer(worktree.path, spec);
         await manager.commitAll(worktree, `taammul: ${spec.title} (${spec.id})`);
         const files = await manager.changedFiles(worktree);
-        return { id: spec.id, title: spec.title, kind: spec.kind, files };
+        const addedFiles = await manager.addedFiles(worktree);
+        return {
+          id: spec.id,
+          title: spec.title,
+          kind: spec.kind,
+          files,
+          addedFiles: addedFiles.filter((file) => files.includes(file)),
+        };
       } catch (err) {
         await cleanup(true).catch(() => {});
         throw err;

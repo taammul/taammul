@@ -7,6 +7,8 @@ import { sensitiveChangeReasons } from "./quarantine.ts";
 export interface MergeEvidence {
   mode: Mode;
   files: readonly string[];
+  /** Newly added files; a brand-new test file is a new case, not tampering. */
+  addedFiles?: readonly string[];
   protectedPatterns: readonly string[];
   humanApproved?: boolean | readonly string[];
 
@@ -54,9 +56,9 @@ export function decideMerge(evidence: MergeEvidence): MergeDecision {
   if (failures.length > 0) return { action: "reject", reasons: failures };
 
   // K6.2: dependency and secret changes always need a human, in every mode.
-  const sensitive = sensitiveChangeReasons(evidence.files, evidence.protectedPatterns).filter(
-    (reason) => !reason.startsWith("protected:"),
-  );
+  const sensitive = sensitiveChangeReasons(evidence.files, evidence.protectedPatterns, {
+    ...(evidence.addedFiles !== undefined ? { addedFiles: evidence.addedFiles } : {}),
+  }).filter((reason) => !reason.startsWith("protected:"));
   if (sensitive.length > 0) {
     return {
       action: "human",

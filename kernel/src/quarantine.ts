@@ -109,13 +109,17 @@ const TEST_FILE = /(^|\/)(tests?|__tests__|specs?)\/|\.(test|spec)\.[cm]?[jt]sx?
 export function sensitiveChangeReasons(
   files: readonly string[],
   protectedPatterns: readonly string[],
+  opts: { addedFiles?: readonly string[] } = {},
 ): string[] {
+  const added = new Set(opts.addedFiles ?? []);
   const reasons: string[] = [];
   for (const file of files) {
     if (isProtected(file, protectedPatterns)) reasons.push(`protected:${file}`);
     if (DEPENDENCY_FILE.test(file)) reasons.push(`dependency:${file}`);
     if (SECRET_FILE.test(file)) reasons.push(`secret:${file}`);
-    if (TEST_FILE.test(file)) reasons.push(`test:${file}`);
+    // Adding a brand-new test file is the required new case (SPEC B6); changing or
+    // deleting existing tests still escalates.
+    if (TEST_FILE.test(file) && !added.has(file)) reasons.push(`test:${file}`);
   }
   return [...new Set(reasons)];
 }

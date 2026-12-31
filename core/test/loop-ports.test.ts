@@ -339,3 +339,27 @@ test("worktree gets a node_modules symlink when linkNodeModules is configured", 
     await fx.cleanup();
   }
 });
+
+test("implement returns addedFiles separately from modified files", async () => {
+  const fx = await repoFixture();
+  try {
+    const ports = createLocalPorts({
+      repoRoot: fx.repo,
+      worktreesDir: fx.worktreesDir,
+      ledgerPath: join(fx.root, "ledger", "cycles.jsonl"),
+      implementer: async (wtPath) => {
+        await writeFile(join(wtPath, "newfile.txt"), "new\n");
+        await writeFile(join(wtPath, "README.md"), "modified\n");
+      },
+      verify: async () => ({ ok: true, output: "ok" }),
+      bench: async () => goodBench,
+      reviewer: async () => ({ verdict: "ship", reviewerFamily: "kimi" }),
+    });
+    const candidate = await ports.implement(spec);
+    assert.deepEqual(candidate.files, ["README.md", "newfile.txt"]);
+    assert.deepEqual(candidate.addedFiles, ["newfile.txt"]);
+    await ports.halt(spec, candidate, "rejected", ["cleanup"]);
+  } finally {
+    await fx.cleanup();
+  }
+});
