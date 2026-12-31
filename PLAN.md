@@ -52,7 +52,9 @@ Baseline = all boxes checked and CONSTITUTION §4 criteria (1)–(7) satisfied.
 - [x] Instruction linter live (budget, duplicates, conflict, provenance, staleness); ablation tooling `pnpm ablate` (coverage-gated, repeats)
 - [x] First valid ablation: PROC-03 load-bearing (require-regression-test pass rate 0.67 -> 0.00 without it, N=3); uncovered rules skipped, not pruned
 - [x] Protected paths split (2026-12-31, human-approved amendment): root-of-trust (`kernel/root-of-trust-paths`) human-only; rest of kernel/protocol/bench/src/ledger/scripts agent-reviewed (independent reviewer APPROVE + gates)
-- [x] Independent PR reviewer agent (`pnpm review <pr>`): fresh kimi review, APPROVE/REQUEST_CHANGES review + decision card, ledger/reviews.jsonl; verified on probe PR #8/#9
+- [x] Independent PR reviewer agent (`node --import tsx scripts/review-pr.ts <pr>`): fresh kimi review, APPROVE/REQUEST_CHANGES review + decision card, ledger/reviews.jsonl; verified on probe PR #8/#9
+- [x] Second reviewer app "Taammul Reviewer" (id 6480434): creator via `node --import tsx scripts/setup-reviewer-app.ts` manifest flow; operator cannot approve its own PRs (422 verified)
+- [x] PR flow runs the independent reviewer before merge; root-of-trust PRs still need human code owner; `node --import tsx scripts/land-ledger.ts` routes ledger bookkeeping through reviewed PRs
 - [ ] Instruction bisect + scorecards keyed by instruction revision
 - [x] `playbooks/` populated from retro lessons (PB-01..PB-03)
 

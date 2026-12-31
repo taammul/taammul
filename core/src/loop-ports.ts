@@ -68,6 +68,8 @@ export interface LocalPortsConfig {
   keepEscalatedWorktree?: boolean;
   /** When set, merges/escalations/reverts go through PRs using the GitHub App bot. */
   prFlow?: GitHubPrFlow;
+  /** Implementer model recorded in PR bodies (K5.1 family check by the PR reviewer). */
+  implementerModel?: string;
   log?: (line: string) => void;
 }
 
@@ -162,7 +164,7 @@ export function createLocalPorts(config: LocalPortsConfig): LoopPorts {
           config.repoRoot,
           worktree.branch,
           `taammul: ${candidate.title} (${candidate.id})`,
-          `Cycle: ${candidate.id}\n\nChanged files: ${candidate.files.join(", ") || "(none)"}\n\nMerged via the GitHub App bot after verify, bench, review, new-case and holdout checks.`,
+          `Cycle: ${candidate.id}\nImplementer model: ${config.implementerModel ?? ""}\n\nChanged files: ${candidate.files.join(", ") || "(none)"}\n\nMerged via the GitHub App bot after verify, bench, review, new-case and holdout checks.`,
         );
         lastMergeSha = result.mergeSha;
         log(`[cycle ${candidate.id}] merged PR #${result.prNumber}: ${result.prUrl}`);
@@ -191,7 +193,7 @@ export function createLocalPorts(config: LocalPortsConfig): LoopPorts {
           config.repoRoot,
           lastMergeSha,
           `taammul: revert cycle ${candidate.id}`,
-          `Post-merge ratchet failed for cycle ${candidate.id}:\n- ${reasons.join("\n- ")}`,
+          `Post-merge ratchet failed for cycle ${candidate.id}:\nImplementer model: ${config.implementerModel ?? ""}\n- ${reasons.join("\n- ")}`,
         );
         lastMergeSha = null;
         log(`[cycle ${candidate.id}] reverted via PR #${result.prNumber}: ${result.prUrl}`);
@@ -210,7 +212,7 @@ export function createLocalPorts(config: LocalPortsConfig): LoopPorts {
             worktree.path,
             worktree.branch,
             `taammul: ${spec.title} (${spec.id})`,
-            `Cycle: ${spec.id} (escalated to human)\n\nReasons:\n- ${reasons.join("\n- ")}\n\nChanged files: ${candidate.files.join(", ") || "(none)"}`,
+            `Cycle: ${spec.id} (escalated to human)\nImplementer model: ${config.implementerModel ?? ""}\n\nReasons:\n- ${reasons.join("\n- ")}\n\nChanged files: ${candidate.files.join(", ") || "(none)"}`,
           );
           log(`[cycle ${spec.id}] PR #${pr.number} opened for human review: ${pr.htmlUrl}`);
           await cleanup(true);

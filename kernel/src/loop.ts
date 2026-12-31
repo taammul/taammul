@@ -309,9 +309,10 @@ export async function runCycle(
     try {
       await ports.merge(candidate, decision);
     } catch (err) {
-      const reasons = [`merge error: ${message(err)}`];
-      await ports.halt(spec, candidate, "error", reasons);
-      return record("error", reasons, candidate, review.reviewerFamily, review);
+      const escalation = (err as { escalation?: unknown }).escalation === true;
+      const reasons = [escalation ? `reviewer requested changes: ${message(err)}` : `merge error: ${message(err)}`];
+      await ports.halt(spec, candidate, escalation ? "escalated" : "error", reasons);
+      return record(escalation ? "escalated" : "error", reasons, candidate, review.reviewerFamily, review);
     }
 
     let ratchet: RatchetResult;

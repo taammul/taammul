@@ -22,10 +22,20 @@ export type PrClient = Pick<
   | "mergePullRequest"
 >;
 
+export interface PrReviewOutcome {
+  verdict: "ship" | "fix";
+  detail?: string;
+}
+
 export interface PrFlowOptions {
   client: PrClient;
   pollMs?: number;
   checkTimeoutMs?: number;
+  /** Independent reviewer agent run on every auto-merge PR before merge. */
+  reviewPr?: (pr: PullRequestInfo) => Promise<PrReviewOutcome>;
+  /** Test seams for git push/sync (defaults use the operator token + git). */
+  push?: (cwd: string, branch: string) => Promise<void>;
+  sync?: (repoRoot: string) => Promise<string>;
   log?: (line: string) => void;
 }
 
@@ -40,12 +50,18 @@ export class GitHubPrFlow {
   readonly #client: PrClient;
   readonly #pollMs: number;
   readonly #checkTimeoutMs: number;
+  readonly #reviewPr: ((pr: PullRequestInfo) => Promise<PrReviewOutcome>) | undefined;
+  readonly #push: (cwd: string, branch: string) => Promise<void>;
+  readonly #sync: (repoRoot: string) => Promise<string>;
   readonly #log: (line: string) => void;
 
   constructor(opts: PrFlowOptions) {
     this.#client = opts.client;
     this.#pollMs = opts.pollMs ?? 5_000;
     this.#checkTimeoutMs = opts.checkTimeoutMs ?? 600_000;
+    this.#reviewPr = opts.reviewPr;
+    this.#push = opts.push ?? ((cwd, branch) => this.pushBranch(cwd, branch));
+    this.#sync = opts.sync ?? ((repoRoot) => this.syncMain(repoRoot));
     this.#log = opts.log ?? (() => {});
   }
 
@@ -122,7 +138,7 @@ export class GitHubPrFlow {
     return (await git(repoRoot, ["rev-parse", "HEAD"])).stdout.trim();
   }
 
-  /** Push, open PR, wait for `verify`, merge via API, fast-forward main locally. */
+  /** Push, open PR, run the independent reviewer (unless skipped), wait for `verify`, merge via API, fast-forward main locally. */
   async mergeViaPullRequest(
     cwd: string,
     repoRoot: string,
@@ -130,14 +146,24 @@ export class GitHubPrFlow {
     title: string,
     body: string,
   ): Promise<{ mergeSha: string; prNumber: number; prUrl: string }> {
-    await this.pushBranch(cwd, branch);
+    await this.#push(cwd, branch);
     const pr = await this.ensurePullRequest(branch, title, body);
-    this.#log(`[pr] #${pr.number} ${pr.htmlUrl} (waiting for verify)`);
+    this.#log(`[pr] #${pr.number} ${pr.htmlUrl} (independent review + verify)`);
+    if (this.#reviewPr !== undefined) {
+      const review = await this.#reviewPr(pr);
+      if (review.verdict !== "ship") {
+        const err = new Error(
+          `PR #${pr.number} reviewer requested changes${review.detail !== undefined && review.detail !== "" ? `: ${review.detail}` : ""}`,
+        );
+        (err as Error & { escalation?: boolean }).escalation = true;
+        throw err;
+      }
+    }
     const checks = await this.waitForVerify(pr.headSha);
     if (!checks.ok) throw new Error(`PR #${pr.number} not mergeable: ${checks.detail}`);
     const merged: MergeResult = await this.#client.mergePullRequest(pr.number, pr.headSha);
     if (!merged.merged) throw new Error(`PR #${pr.number} merge failed: ${merged.message}`);
-    const mergeSha = await this.syncMain(repoRoot);
+    const mergeSha = await this.#sync(repoRoot);
     return { mergeSha, prNumber: pr.number, prUrl: pr.htmlUrl };
   }
 
@@ -160,6 +186,8 @@ export class GitHubPrFlow {
     }
     await git(repoRoot, ["checkout", base]);
     try {
+      // Revert PRs also need the independent reviewer APPROVE: branch protection
+      // requires an approving review on every PR (including autonomous auto-reverts).
       return await this.mergeViaPullRequest(repoRoot, repoRoot, branch, title, body);
     } finally {
       await git(repoRoot, ["branch", "-D", branch], { allowFailure: true });

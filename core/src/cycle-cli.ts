@@ -18,6 +18,7 @@ import { makeRoleUsage, type RoleUsage } from "../../kernel/src/usage.ts";
 import { GitHubAppClient, loadGitHubAppConfig } from "./github-app.ts";
 import { createLocalPorts } from "./loop-ports.ts";
 import { GitHubPrFlow } from "./pr-flow.ts";
+import { recordReviewResult, reviewPullRequest, type ReviewPullRequestResult } from "./pr-review.ts";
 import {
   createOpenCodeImplementer,
   createOpenCodeReviewer,
@@ -93,10 +94,29 @@ if (operatorSessionId !== undefined && operatorSessionId.trim() !== "") {
 // GitHub App PR flow (optional): configured in ~/.taammul/github.json, key in
 // ~/.taammul/secrets/app.pem. When present, merges/escalations go through PRs.
 const githubConfig = loadGitHubAppConfig();
+const pendingReviews: ReviewPullRequestResult[] = [];
 const prFlow =
   githubConfig === null
     ? undefined
-    : new GitHubPrFlow({ client: new GitHubAppClient(githubConfig), log });
+    : new GitHubPrFlow({
+        client: new GitHubAppClient(githubConfig),
+        log,
+        reviewPr: async (pr) => {
+          const result = await reviewPullRequest({
+            prNumber: pr.number,
+            root,
+            reviewerModel,
+            requireReviewerApp: true,
+            recordLedger: false,
+            log,
+          });
+          pendingReviews.push(result);
+          return {
+            verdict: result.verdict === "ship" ? "ship" : "fix",
+            ...(result.findings.length > 0 ? { detail: result.findings.slice(0, 3).join("; ") } : {}),
+          };
+        },
+      });
 if (githubConfig !== null) {
   log(`[github] PR flow enabled via app ${githubConfig.appId} (${githubConfig.owner}/${githubConfig.repo})`);
 } else {
@@ -111,6 +131,7 @@ const ports = createLocalPorts({
   implementer: createOpenCodeImplementer({ model: implementerModel, log }),
   reviewer: createOpenCodeReviewer({ model: reviewerModel, log }),
   ...(prFlow !== undefined ? { prFlow } : {}),
+  implementerModel,
   bench: (repoPath, candidate) => {
     if (candidate.baseSha === undefined || candidate.baseSha === "") {
       return Promise.reject(new Error("candidate is missing trusted baseSha"));
@@ -131,6 +152,9 @@ const record = await runCycle(
     ...(operatorUsage !== undefined ? { operatorUsage } : {}),
   },
 );
+
+// Independent PR review records (written after the PR flow has merged/synced).
+for (const result of pendingReviews) recordReviewResult(root, result);
 
 // Usage ledger: one JSONL record per cycle with per-role token + cache counters.
 const usageLedger = join(root, "ledger", "usage.jsonl");
