@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { benchVerdictForRepo } from "../../bench/src/verdict.ts";
 import { runCycle, type CycleKind } from "../../kernel/src/loop.ts";
+import { buildRetro } from "../../kernel/src/retro.ts";
 import { parseMode, type Mode } from "../../kernel/src/policy.ts";
 import { parseProtectedPaths } from "../../kernel/src/protected.ts";
 import { makeRoleUsage, type RoleUsage } from "../../kernel/src/usage.ts";
@@ -141,6 +142,12 @@ appendFileSync(
     usage: record.usage,
   }) + "\n",
 );
+
+// Retro step: record signals + candidate process improvements for this cycle.
+const retroLedger = join(root, "ledger", "retro.jsonl");
+mkdirSync(dirname(retroLedger), { recursive: true });
+const retro = buildRetro(record);
+appendFileSync(retroLedger, JSON.stringify(retro) + "\n");
 
 // Usage is safely in the ledger; now delete the scripted sessions. (Failures and
 // timeouts without a record are already cleaned up by runOpenCode.)

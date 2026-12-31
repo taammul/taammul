@@ -1,7 +1,7 @@
 {
   "name": "taammul",
   "version": "0.0.1",
-  "description": "Taammul — a reflective, self-improving agent harness (brain). Bootstrap placeholder.",
+  "description": "Taammul \u2014 a reflective, self-improving agent harness (brain). Bootstrap placeholder.",
   "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "bin": {
@@ -38,7 +38,9 @@
     "bench": "node --import tsx bench/src/cli.ts",
     "external": "node --import tsx bench/src/external-cli.ts",
     "cycle": "node --import tsx core/src/cycle-cli.ts",
-    "verify": "pnpm typecheck && pnpm test"
+    "verify": "pnpm typecheck && pnpm lint:instructions && pnpm test",
+    "lint:instructions": "node --import tsx scripts/lint-instructions.ts",
+    "retro": "node --import tsx scripts/retro-report.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
