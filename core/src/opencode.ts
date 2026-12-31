@@ -213,6 +213,11 @@ export function createOpenCodeImplementer(
       title: `taammul cycle ${spec.id}`,
       ...(config.timeoutMs !== undefined ? { timeoutMs: config.timeoutMs } : {}),
     });
+    let toolCalls = 0;
+    if (result.sessionId !== null) {
+      const exported = await readOpenCodeSessionUsage(result.sessionId);
+      if (exported !== null) toolCalls = exported.toolCalls;
+    }
     const usage = makeRoleUsage("implementer", {
       model: config.model,
       sessionId: result.sessionId,
@@ -220,6 +225,7 @@ export function createOpenCodeImplementer(
       cacheReadTokens: result.usage.cacheReadTokens,
       cacheWriteTokens: result.usage.cacheWriteTokens,
       outputTokens: result.usage.outputTokens,
+      toolCalls,
       costUnits: result.usage.costUnits,
     });
     config.log?.(
@@ -285,6 +291,11 @@ export function createOpenCodeReviewer(
       title: `taammul review ${candidate.id}`,
       ...(config.timeoutMs !== undefined ? { timeoutMs: config.timeoutMs } : {}),
     });
+    let toolCalls = 0;
+    if (result.sessionId !== null) {
+      const exported = await readOpenCodeSessionUsage(result.sessionId);
+      if (exported !== null) toolCalls = exported.toolCalls;
+    }
     const usage = makeRoleUsage("reviewer", {
       model: config.model,
       sessionId: result.sessionId,
@@ -292,6 +303,7 @@ export function createOpenCodeReviewer(
       cacheReadTokens: result.usage.cacheReadTokens,
       cacheWriteTokens: result.usage.cacheWriteTokens,
       outputTokens: result.usage.outputTokens,
+      toolCalls,
       costUnits: result.usage.costUnits,
     });
     config.log?.(
@@ -319,6 +331,7 @@ export interface SessionUsageExport {
   outputTokens: number;
   cacheReadTokens: number;
   cacheWriteTokens: number;
+  toolCalls: number;
   costUnits: number;
 }
 
@@ -350,6 +363,19 @@ export function parseSessionExport(json: string): SessionUsageExport | null {
   const model = provider !== "" && modelId !== "" ? `${provider}/${modelId}` : modelId || provider || "(unknown)";
   const num = (value: unknown): number =>
     typeof value === "number" && Number.isFinite(value) ? value : 0;
+  let toolCalls = 0;
+  const messages = (data as { messages?: unknown }).messages;
+  if (Array.isArray(messages)) {
+    for (const message of messages) {
+      if (typeof message !== "object" || message === null) continue;
+      const content = (message as { content?: unknown }).content;
+      if (Array.isArray(content)) {
+        for (const part of content) {
+          if (typeof part === "object" && part !== null && (part as { type?: unknown }).type === "tool") toolCalls++;
+        }
+      }
+    }
+  }
   return {
     sessionId: typeof rec["id"] === "string" ? rec["id"] : "",
     model,
@@ -357,6 +383,7 @@ export function parseSessionExport(json: string): SessionUsageExport | null {
     outputTokens: num(tokens["output"]),
     cacheReadTokens: num(cache["read"]),
     cacheWriteTokens: num(cache["write"]),
+    toolCalls,
     costUnits: num(rec["cost"]),
   };
 }

@@ -22,7 +22,7 @@ Goal: everything the gate needs to exist, built by the developer agent with the 
       protocol attacks + quarantine classifier, L5 provisional budgets; runner, compare, CLI
 - [x] Scorecard on `main`, repeatable and green; baseline recorded (`ledger/scorecards/baseline.json`)
 - [x] L4 live-model task set + provider (`live-tasks.jsonl`, `pnpm bench --live`; live scorecard recorded; default/CI bench still skips L4)
-- [ ] Tool-call telemetry (`toolCalls` in CycleRecord) — deferred, must land before gated
+- [x] Tool-call telemetry (`toolCalls` per role from session export; `CycleRecord.toolCalls` = implementer + reviewer)
 - [ ] Implementer + independent reviewer wired to models; first real cycle end to end
 - [ ] Rollback drill: bad change caught by bench and auto-reverted
 - [x] CODEOWNERS on protected paths; main branch protection (required `verify` check, PRs for

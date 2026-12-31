@@ -80,6 +80,7 @@ if (operatorSessionId !== undefined && operatorSessionId.trim() !== "") {
       cacheReadTokens: snapshot.cacheReadTokens,
       cacheWriteTokens: snapshot.cacheWriteTokens,
       outputTokens: snapshot.outputTokens,
+      toolCalls: snapshot.toolCalls,
       costUnits: snapshot.costUnits,
     });
   } else {

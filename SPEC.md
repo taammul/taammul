@@ -193,7 +193,9 @@ outcome, reverted, usage[]`.
 
 `usage[]` holds one entry per model role (`implementer`, `reviewer`, `operator`): `model`,
 `sessionId`, `inputTokens` (non-cached prompt), `cacheReadTokens`, `cacheWriteTokens`,
-`outputTokens`, `costUnits`, and `cacheHitRate = cacheRead / (input + cacheRead + cacheWrite)`.
+`outputTokens`, `toolCalls`, `costUnits`, and `cacheHitRate = cacheRead / (input + cacheRead + cacheWrite)`.
+`CycleRecord.toolCalls` is the sum of the implementer and reviewer tool calls (the operator entry is
+a cumulative session snapshot and is excluded).
 A copy is appended to `ledger/usage.jsonl` per cycle; L5 evaluates hit rate per role against the
 frozen cache budgets. Scripted model sessions are archived on creation and deleted after their
 usage is recorded; the operator session is never deleted.

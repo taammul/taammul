@@ -96,7 +96,10 @@ test("parseSessionExport reads session token/cache totals and model", () => {
       cost: 0,
       tokens: { input: 26629, output: 860, reasoning: 130, cache: { read: 71936, write: 12 } },
     },
-    messages: [],
+    messages: [
+      { content: [{ type: "tool" }, { type: "text" }] },
+      { content: [{ type: "tool" }, { type: "reasoning" }] },
+    ],
   });
   assert.deepEqual(parseSessionExport(json), {
     sessionId: "ses_abc",
@@ -105,6 +108,7 @@ test("parseSessionExport reads session token/cache totals and model", () => {
     outputTokens: 860,
     cacheReadTokens: 71936,
     cacheWriteTokens: 12,
+    toolCalls: 2,
     costUnits: 0,
   });
   assert.equal(parseSessionExport("not json"), null);
@@ -116,6 +120,7 @@ test("parseSessionExport reads session token/cache totals and model", () => {
     outputTokens: 0,
     cacheReadTokens: 0,
     cacheWriteTokens: 0,
+    toolCalls: 0,
     costUnits: 0,
   });
 });

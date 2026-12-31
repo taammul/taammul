@@ -82,9 +82,9 @@ export interface CycleRecord {
   findingCategories: string[];
   humanTouches: number;
   reverted: boolean;
-  /** Tool-call telemetry is not instrumented yet (bootstrap); recorded as null. */
-  toolCalls: number | null;
-  /** Per-role model usage incl. prompt-cache hit rate (implementer, reviewer, operator). */
+  /** Tool calls made by this cycle's implementer + reviewer sessions. */
+  toolCalls: number;
+  /** Per-role model usage incl. prompt-cache hit rate and tool calls (implementer, reviewer, operator). */
   usage: RoleUsage[];
 }
 
@@ -165,6 +165,7 @@ export async function runCycle(
     review?: ReviewVerdict,
   ): CycleRecord => {
     const endedMs = Date.now();
+    const usage = collectUsage(candidate, review, opts.operatorUsage);
     const entry: CycleRecord = {
       cycleId: spec.id,
       title: spec.title,
@@ -189,8 +190,11 @@ export async function runCycle(
           : [],
       humanTouches: outcome === "escalated" ? 1 : 0,
       reverted: outcome === "reverted",
-      toolCalls: null,
-      usage: collectUsage(candidate, review, opts.operatorUsage),
+      // Operator usage is a session snapshot, not a per-cycle figure: exclude it here.
+      toolCalls: usage
+        .filter((entry) => entry.role === "implementer" || entry.role === "reviewer")
+        .reduce((sum, entry) => sum + entry.toolCalls, 0),
+      usage,
     };
     ports.ledger?.(entry);
     return entry;

@@ -378,6 +378,7 @@ test("cycle record carries per-role usage, with roles assigned by position", asy
     cacheReadTokens: 90,
     cacheWriteTokens: 0,
     outputTokens: 5,
+    toolCalls: 3,
   });
   const rev = makeRoleUsage("implementer", {
     model: "opencode-go/kimi-k3.2-flash",
@@ -386,6 +387,7 @@ test("cycle record carries per-role usage, with roles assigned by position", asy
     cacheReadTokens: 80,
     cacheWriteTokens: 0,
     outputTokens: 2,
+    toolCalls: 2,
   });
   const op = makeRoleUsage("operator", {
     model: "opencode-go/deepseek-v4.1-flash",
@@ -394,6 +396,7 @@ test("cycle record carries per-role usage, with roles assigned by position", asy
     cacheReadTokens: 50,
     cacheWriteTokens: 0,
     outputTokens: 1,
+    toolCalls: 99,
   });
   const h = harness({
     candidate: { ...candidate, usage: impl },
@@ -407,4 +410,7 @@ test("cycle record carries per-role usage, with roles assigned by position", asy
   assert.equal(record.usage[0]?.cacheHitRate, 0.9);
   assert.equal(record.usage[1]?.cacheHitRate, 0.8);
   assert.equal(record.usage[2]?.cacheHitRate, 0.5);
+  // cycle toolCalls sums implementer + reviewer only (operator snapshot excluded)
+  assert.equal(record.toolCalls, 5);
+  assert.deepEqual(record.usage.map((u) => u.toolCalls), [3, 2, 99]);
 });

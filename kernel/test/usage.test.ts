@@ -27,11 +27,13 @@ test("makeRoleUsage fills sessionId, clamps negatives, computes hit rate", () =>
     cacheReadTokens: 71680,
     cacheWriteTokens: 26880,
     outputTokens: 762,
+    toolCalls: 3.9,
     costUnits: 0,
   });
   assert.equal(usage.role, "reviewer");
   assert.equal(usage.sessionId, "ses_1");
   assert.equal(usage.cacheHitRate, 71680 / (634 + 71680 + 26880));
+  assert.equal(usage.toolCalls, 3, "toolCalls floored");
   const noSession = makeRoleUsage("operator", {
     model: "m",
     inputTokens: -1,
@@ -40,7 +42,7 @@ test("makeRoleUsage fills sessionId, clamps negatives, computes hit rate", () =>
     outputTokens: -4,
   });
   assert.deepEqual(
-    { sessionId: noSession.sessionId, input: noSession.inputTokens, out: noSession.outputTokens, hit: noSession.cacheHitRate },
-    { sessionId: null, input: 0, out: 0, hit: 0 },
+    { sessionId: noSession.sessionId, input: noSession.inputTokens, out: noSession.outputTokens, tools: noSession.toolCalls, hit: noSession.cacheHitRate },
+    { sessionId: null, input: 0, out: 0, tools: 0, hit: 0 },
   );
 });

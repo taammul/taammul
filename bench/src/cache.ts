@@ -42,6 +42,12 @@ export function validateUsageRecord(record: unknown): string[] {
         failures.push(`${where}.${field} must be a non-negative number`);
       }
     }
+    // toolCalls was added after the first ledger backfill; validate when present.
+    if (entry["toolCalls"] !== undefined) {
+      if (typeof entry["toolCalls"] !== "number" || !Number.isFinite(entry["toolCalls"]) || entry["toolCalls"] < 0) {
+        failures.push(`${where}.toolCalls must be a non-negative number`);
+      }
+    }
     if (
       typeof entry["inputTokens"] === "number" &&
       typeof entry["cacheReadTokens"] === "number" &&

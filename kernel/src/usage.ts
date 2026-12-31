@@ -18,6 +18,8 @@ export interface RoleUsage extends CacheCounters {
   model: string;
   sessionId: string | null;
   outputTokens: number;
+  /** tool invocations made by this role's session */
+  toolCalls: number;
   costUnits: number;
   /** cacheReadTokens / (inputTokens + cacheReadTokens + cacheWriteTokens), in [0, 1] */
   cacheHitRate: number;
@@ -27,6 +29,7 @@ export interface RoleUsageInput extends CacheCounters {
   model: string;
   sessionId?: string | null;
   outputTokens: number;
+  toolCalls?: number;
   costUnits?: number;
 }
 
@@ -48,6 +51,7 @@ export function makeRoleUsage(role: UsageRole, input: RoleUsageInput): RoleUsage
     sessionId: input.sessionId ?? null,
     ...counters,
     outputTokens: Math.max(0, input.outputTokens),
+    toolCalls: Math.max(0, Math.floor(input.toolCalls ?? 0)),
     costUnits: Math.max(0, input.costUnits ?? 0),
     cacheHitRate: cacheHitRate(counters),
   };
