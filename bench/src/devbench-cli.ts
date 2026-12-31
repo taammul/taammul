@@ -3,10 +3,10 @@
 //   [--tasks-dir devbench/v1/tasks] [--no-write] [--json]
 // Default instructions = PROCESS.md + playbooks/lessons.md (all .md under playbooks/).
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { compareDevbench, runDevbench, stripRuleFromInstructions } from "./devbench.ts";
+import { compareDevbench, loadDefaultInstructions, runDevbench, stripRuleFromInstructions } from "./devbench.ts";
 import { openCodeAgent, taammulCliAgent, type AgentUnderTest, type ExternalSuiteSummary } from "./external.ts";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -24,25 +24,6 @@ const valuesOf = (flag: string): string[] => {
   return out;
 };
 
-function walkMd(dir: string, base = dir): string[] {
-  const abs = join(root, dir);
-  if (!existsSync(abs)) return [];
-  const out: string[] = [];
-  for (const entry of readdirSync(abs, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-    const rel = `${base}/${entry.name}`;
-    if (entry.isDirectory()) out.push(...walkMd(join(dir, entry.name), rel));
-    else if (entry.name.endsWith(".md")) out.push(rel);
-  }
-  return out;
-}
-
-function defaultInstructions(): string {
-  const files = ["PROCESS.md", ...walkMd("playbooks")];
-  return files
-    .map((rel) => readFileSync(join(root, rel), "utf8").trim())
-    .join("\n\n") + "\n";
-}
-
 async function main(): Promise<void> {
   const arm = valueOf("--arm") ?? "taammul";
   const model = valueOf("--model") ?? process.env["TAAMMUL_EXTERNAL_MODEL"] ?? "opencode-go/deepseek-v4.1-flash";
@@ -54,7 +35,7 @@ async function main(): Promise<void> {
   const instructionFiles = valuesOf("--instructions-file");
   let instructions = instructionFiles.length > 0
     ? instructionFiles.map((file) => readFileSync(file, "utf8").trim()).join("\n\n") + "\n"
-    : defaultInstructions();
+    : loadDefaultInstructions(root);
   for (const ruleId of valuesOf("--drop-rule")) {
     instructions = stripRuleFromInstructions(instructions, ruleId);
   }
