@@ -7,6 +7,7 @@ import {
   type PermissionRequestMessage,
 } from "../../protocol/src/index.ts";
 import type { LedgerEntry } from "../../kernel/src/budget.ts";
+import type { AlwaysStore } from "../../kernel/src/gate.ts";
 import { attachBrain, type BrainOptions } from "../src/brain.ts";
 import { ToolRegistry, type ToolDefinition } from "../src/tools.ts";
 import { scriptedProvider, type ScriptedStep } from "../src/scripted.ts";
@@ -41,6 +42,8 @@ interface SetupOptions {
   policy?: BrainOptions["policy"];
   onLedger?: (entry: LedgerEntry) => void;
   caps?: BrainOptions["caps"];
+  consentTimeoutMs?: number;
+  alwaysStore?: AlwaysStore;
 }
 
 function setup(opts: SetupOptions) {
@@ -57,6 +60,8 @@ function setup(opts: SetupOptions) {
     ...(opts.policy !== undefined ? { policy: opts.policy } : {}),
     ...(opts.onLedger !== undefined ? { onLedger: opts.onLedger } : {}),
     ...(opts.caps !== undefined ? { caps: opts.caps } : {}),
+    ...(opts.consentTimeoutMs !== undefined ? { consentTimeoutMs: opts.consentTimeoutMs } : {}),
+    ...(opts.alwaysStore !== undefined ? { alwaysStore: opts.alwaysStore } : {}),
   });
 
   const hello = async (): Promise<void> => {
@@ -474,4 +479,98 @@ test("a malformed permission response still resolves the pending ask as deny", a
   const toolMsg = provider.calls[1]?.messages.find((m) => m.role === "tool");
   assert.equal(JSON.parse(toolMsg?.content ?? "{}").denied, true);
   await until(() => isIdle(events.at(-1)));
+});
+
+test("consent timeout emits permission.cancel(timeout), denies the call, and the turn recovers", async () => {
+  let executed = 0;
+  const provider = scriptedProvider([
+    { toolCalls: [{ id: "c1", name: "echo", args: { msg: "hi" } }] },
+    { text: "gave up" },
+  ]);
+  const { events, hello, input } = setup({
+    model: provider,
+    tools: [
+      echoTool({
+        execute: async () => {
+          executed++;
+          return "hi";
+        },
+      }),
+    ],
+    policy: () => "ask",
+    consentTimeoutMs: 15,
+  });
+  await hello();
+  input("go");
+  const req = await until(
+    () => events.find((e): e is PermissionRequestMessage => e.type === "permission.request"),
+  );
+  const cancel = await until(() => events.find((e) => e.type === "permission.cancel"), "permission.cancel");
+  assert.equal(cancel.requestId, req.requestId);
+  assert.equal(cancel.turnId, req.turnId);
+  assert.equal(cancel.reason, "timeout");
+  await until(() => events.find((e) => e.type === "turn.completed"), "turn.completed");
+  assert.equal(executed, 0);
+  const toolMsg = provider.calls[1]?.messages.find((m) => m.role === "tool");
+  assert.equal(JSON.parse(toolMsg?.content ?? "{}").denied, true);
+  const delta = events.find((e) => e.type === "turn.delta");
+  assert.ok(delta && delta.type === "turn.delta");
+  assert.equal(delta.text, "gave up");
+  await until(() => isIdle(events.at(-1)));
+  assert.equal(events.some((e) => e.type === "state" && e.value === "awaiting_permission"), true);
+});
+
+test("turn.cancel while awaiting permission emits permission.cancel(cancelled)", async () => {
+  const { events, hello, input, send } = setup({
+    steps: [{ toolCalls: [{ id: "c1", name: "echo", args: { msg: "hi" } }] }, { text: "never" }],
+    tools: [echoTool()],
+    policy: () => "ask",
+  });
+  await hello();
+  input("go");
+  const req = await until(
+    () => events.find((e): e is PermissionRequestMessage => e.type === "permission.request"),
+  );
+  send({ v: 0, type: "turn.cancel", id: "c1", turnId: req.turnId });
+  const cancel = await until(() => events.find((e) => e.type === "permission.cancel"));
+  assert.equal(cancel.reason, "cancelled");
+  assert.equal(cancel.requestId, req.requestId);
+  await until(() => events.find((e) => e.type === "turn.completed"));
+  await until(() => isIdle(events.at(-1)));
+});
+
+test("alwaysStore: allow_always removes later prompts for the same tool+risk", async () => {
+  const remembered = new Set<string>();
+  const alwaysStore: AlwaysStore = {
+    has: (key) => remembered.has(key),
+    remember: (key) => {
+      remembered.add(key);
+    },
+  };
+  const provider = scriptedProvider([
+    { toolCalls: [{ id: "c1", name: "echo", args: { msg: "a" } }] },
+    { text: "one" },
+    { toolCalls: [{ id: "c2", name: "echo", args: { msg: "b" } }] },
+    { text: "two" },
+  ]);
+  const { events, hello, input, respond } = setup({
+    model: provider,
+    tools: [echoTool()],
+    policy: () => "ask",
+    alwaysStore,
+  });
+  await hello();
+  input("first", "i1");
+  const req = await until(
+    () => events.find((e): e is PermissionRequestMessage => e.type === "permission.request"),
+  );
+  respond(req.requestId, "allow_always");
+  await until(() => events.filter((e) => e.type === "turn.completed").length === 1);
+  assert.deepEqual([...remembered], ["echo:low"]);
+
+  input("second", "i2");
+  await until(() => events.filter((e) => e.type === "turn.completed").length === 2);
+  assert.equal(events.filter((e) => e.type === "permission.request").length, 1);
+  const deltas = events.filter((e) => e.type === "turn.delta");
+  assert.equal(deltas.length, 2);
 });

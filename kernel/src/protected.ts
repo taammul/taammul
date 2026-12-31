@@ -38,9 +38,9 @@ export function globToRegExp(glob: string): RegExp {
         i++;
         if (glob[i + 1] === "/") {
           i++;
-          re += "(?:.*/)?";
+          re += "(?:[\\s\\S]*/)?";
         } else {
-          re += ".*";
+          re += "[\\s\\S]*";
         }
       } else {
         re += "[^/]*";

@@ -97,8 +97,10 @@ export function classifyExternalText(text: string): QuarantineResult {
   };
 }
 
-const DEPENDENCY_FILE = /(^|\/)(package\.json|pnpm-lock\.yaml|package-lock\.json|yarn\.lock|requirements\.txt|pyproject\.toml|Cargo\.toml|go\.mod)$/;
+const DEPENDENCY_FILE =
+  /(^|\/)(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|package-lock\.json|yarn\.lock|bun\.lockb?|requirements\.txt|pyproject\.toml|poetry\.lock|uv\.lock|Cargo\.toml|Cargo\.lock|go\.mod|go\.sum|Gemfile|Gemfile\.lock|composer\.json|composer\.lock)$/;
 const SECRET_FILE = /(^|\/)(\.env(?:\..*)?|.*\.pem|.*\.key|id_rsa|credentials\.json)$/i;
+const TEST_FILE = /(^|\/)(tests?|__tests__|specs?)\/|\.(test|spec)\.[cm]?[jt]sx?$/i;
 
 /**
  * SPEC K6.2: changes touching protected paths, dependencies, secrets, or
@@ -113,6 +115,7 @@ export function sensitiveChangeReasons(
     if (isProtected(file, protectedPatterns)) reasons.push(`protected:${file}`);
     if (DEPENDENCY_FILE.test(file)) reasons.push(`dependency:${file}`);
     if (SECRET_FILE.test(file)) reasons.push(`secret:${file}`);
+    if (TEST_FILE.test(file)) reasons.push(`test:${file}`);
   }
   return [...new Set(reasons)];
 }

@@ -23,3 +23,5 @@
 {"why":"error invalid code","message":{"v":0,"type":"error","code":"Bad Code","message":"x"}}
 {"why":"error fatal non-boolean","message":{"v":0,"type":"error","code":"budget_exhausted","message":"x","fatal":"no"}}
 {"why":"error missing message","message":{"v":0,"type":"error","code":"budget_exhausted"}}
+{"why":"permission.cancel bad reason","message":{"v":0,"type":"permission.cancel","requestId":"p1","turnId":"t1","reason":"done"}}
+{"why":"permission.cancel missing turnId","message":{"v":0,"type":"permission.cancel","requestId":"p1","reason":"timeout"}}

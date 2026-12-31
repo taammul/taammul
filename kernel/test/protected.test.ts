@@ -29,6 +29,8 @@ test("glob matching: **, * and ?", () => {
   assert.ok(matchesPattern("LICENSE", "LICENSE*"));
   assert.ok(matchesPattern("LICENSE-NOCLAUDE.md", "LICENSE*"));
   assert.ok(matchesPattern("bench/versions/v1/x.json", "bench/**"));
+  assert.ok(matchesPattern("kernel/a\nb.ts", "kernel/**"), "glob ** must match paths containing newlines");
+  assert.ok(isProtected("kernel/x\ny", ["kernel/**"]));
   assert.ok(matchesPattern("a/b/c.ts", "**/*.ts"));
   assert.ok(matchesPattern("kernel/a", "kernel/?"));
   assert.ok(!matchesPattern("kernel/ab", "kernel/?"));

@@ -31,6 +31,7 @@ const RISKS = ["low", "medium", "high"] as const;
 const DECISIONS = ["allow_once", "allow_always", "deny"] as const;
 const STATES = ["idle", "busy", "awaiting_permission"] as const;
 const REASONS = ["completed", "cancelled", "error"] as const;
+const CANCEL_REASONS = ["cancelled", "timeout", "turn_ended"] as const;
 
 const INBOUND_TYPES = new Set(["hello", "input", "turn.cancel", "permission.response"]);
 const OUTBOUND_TYPES = new Set([
@@ -39,6 +40,7 @@ const OUTBOUND_TYPES = new Set([
   "turn.started",
   "turn.delta",
   "permission.request",
+  "permission.cancel",
   "turn.completed",
   "error",
 ]);
@@ -223,6 +225,13 @@ export function validateOutbound(raw: unknown): OutboundMessage {
         seen.add(option);
       }
       if (!seen.has("deny")) fail("invalid_message", `${type}.options: must include "deny"`);
+      break;
+    }
+    case "permission.cancel": {
+      checkKeys(obj, [...base, "requestId", "turnId", "reason"], type);
+      str(obj, "requestId", type, 128);
+      str(obj, "turnId", type, 128);
+      oneOf(obj, "reason", type, CANCEL_REASONS);
       break;
     }
     case "turn.completed": {

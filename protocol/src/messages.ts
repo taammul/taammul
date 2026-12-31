@@ -8,6 +8,7 @@ export type Risk = "low" | "medium" | "high";
 export type Decision = "allow_once" | "allow_always" | "deny";
 export type BrainState = "idle" | "busy" | "awaiting_permission";
 export type TurnEndReason = "completed" | "cancelled" | "error";
+export type PermissionCancelReason = "cancelled" | "timeout" | "turn_ended";
 
 interface Envelope {
   v: typeof PROTOCOL_VERSION;
@@ -84,6 +85,13 @@ export interface PermissionRequestMessage extends Envelope {
   options: Decision[];
 }
 
+export interface PermissionCancelMessage extends Envelope {
+  type: "permission.cancel";
+  requestId: string;
+  turnId: string;
+  reason: PermissionCancelReason;
+}
+
 export interface TurnCompletedMessage extends Envelope {
   type: "turn.completed";
   turnId: string;
@@ -103,6 +111,7 @@ export type OutboundMessage =
   | TurnStartedMessage
   | TurnDeltaMessage
   | PermissionRequestMessage
+  | PermissionCancelMessage
   | TurnCompletedMessage
   | ErrorMessage;
 

@@ -120,3 +120,56 @@ test("spend decisions respect cap and approval threshold", () => {
   assert.equal(spendDecision(c, 11, "fikri"), "over_cap");
   assert.throws(() => spendDecision(c, -1), /invalid amount/);
 });
+
+test("exceeded is per-cycle and resets when the next cycle opens", () => {
+  const g = new BudgetGovernor(caps({ maxRequestsPerTurn: 1, maxCyclesPerDay: 5 }));
+  g.startCycle();
+  g.startTurn();
+  g.reserve(1).settle(1);
+  assert.throws(() => g.reserve(1), isBudget);
+  assert.equal(g.exceeded, true);
+  g.endTurn();
+  g.endCycle();
+
+  g.startCycle();
+  assert.equal(g.exceeded, false);
+  assert.equal(g.cycleRequests, 0);
+  assert.equal(g.cycleTokens, 0);
+  g.startTurn();
+  g.reserve(1).settle(1);
+  assert.equal(g.cycleRequests, 1);
+});
+
+test("cycle counters track tokens; spend enforces approval threshold and cap", () => {
+  const entries: LedgerEntry[] = [];
+  const g = new BudgetGovernor(caps({ cycleSpendCap: 10, humanApprovalThreshold: 5, maxCyclesPerDay: 5 }), {
+    sink: (e) => entries.push(e),
+    now: () => 500,
+  });
+  assert.throws(() => g.recordSpend(1), /outside a cycle/);
+  g.startCycle();
+  g.startTurn();
+  g.reserve(100, "model").settle(40);
+  assert.equal(g.cycleRequests, 1);
+  assert.equal(g.cycleTokens, 40);
+  g.endTurn();
+  g.endCycle();
+
+  g.startCycle();
+  g.recordSpend(3);
+  assert.equal(g.cycleSpend, 3);
+  assert.throws(() => g.recordSpend(4), /human approval/); // cumulative 7 > threshold 5
+  assert.equal(g.exceeded, true);
+  assert.equal(g.cycleSpend, 3, "refused spend is not counted");
+  g.recordSpend(4, { approvedBy: "fikri" }); // cumulative 7, approved
+  assert.equal(g.cycleSpend, 7);
+  assert.throws(() => g.recordSpend(4, { approvedBy: "fikri" }), /spend cap exceeded/); // 11 > cap 10
+  const spends = entries.filter((e) => e.kind === "spend");
+  assert.equal(spends.length, 2);
+  assert.equal(spends[1]?.approvedBy, "fikri");
+  g.endCycle();
+
+  g.startCycle();
+  assert.equal(g.cycleSpend, 0);
+  assert.equal(g.exceeded, false);
+});

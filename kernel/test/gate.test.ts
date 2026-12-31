@@ -165,18 +165,65 @@ test("allow_always is remembered for low/medium risk only; high risk always asks
 
   const a = await g.authorize(req());
   g.consume(a, req());
-  assert.deepEqual([...remembered], ["read_file"]);
+  assert.deepEqual([...remembered], ["read_file:low"]);
 
-  // remembered blessing skips policy and ask
+  // remembered blessing turns "ask" into allow: no second ask, but policy still runs first
   const b = await g.authorize(req());
   g.consume(b, req());
   assert.equal(asked, 1);
-  assert.equal(policyCalls, 1);
+  assert.equal(policyCalls, 2);
 
   // high risk is asked anyway and cannot extend the blessing
   const high = req({ risk: "high" });
   const c = await g.authorize(high);
   g.consume(c, high);
   assert.equal(asked, 2);
-  assert.deepEqual([...remembered], ["read_file"]);
+  assert.deepEqual([...remembered], ["read_file:low"]);
+});
+
+test("a remembered blessing never overrides a policy deny", async () => {
+  const remembered = new Set<string>();
+  let policyResult: "ask" | "deny" = "ask";
+  let asked = 0;
+  const g = gate({
+    policy: () => policyResult,
+    ask: async () => {
+      asked++;
+      return "allow_always";
+    },
+    alwaysStore: {
+      has: (key) => remembered.has(key),
+      remember: (key) => {
+        remembered.add(key);
+      },
+    },
+  });
+  const first = await g.authorize(req());
+  g.consume(first, req());
+  assert.equal(asked, 1);
+  policyResult = "deny";
+  await assert.rejects(g.authorize(req()), isCode("denied"));
+  assert.equal(asked, 1, "deny must short-circuit before asking");
+});
+
+test("consent timeout aborts the asker signal with a timeout reason", async () => {
+  let observed: unknown;
+  let aborted: () => void = () => {};
+  const abortedPromise = new Promise<void>((resolve) => {
+    aborted = resolve;
+  });
+  const g = gate({
+    policy: () => "ask",
+    consentTimeoutMs: 10,
+    ask: (_req, signal) =>
+      new Promise(() => {
+        signal?.addEventListener("abort", () => {
+          observed = signal.reason;
+          aborted();
+        });
+      }),
+  });
+  await assert.rejects(g.authorize(req()), isCode("timeout"));
+  await abortedPromise;
+  assert.ok(observed instanceof GateError && observed.code === "timeout");
 });

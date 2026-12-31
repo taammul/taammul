@@ -132,16 +132,18 @@ test("happy path: implement → verify → bench → review → merge → ratche
   assert.equal(h.merged.length, 1);
   assert.equal(h.merged[0]?.decision.action, "auto-merge");
   assert.equal(h.halts.length, 0);
-  assert.deepEqual(record, {
-    cycleId: "c1",
-    title: "add version flag",
-    kind: "feature",
-    outcome: "merged",
-    reasons: [],
-    files: ["core/version.ts"],
-    implementerFamily: "deepseek",
-    reviewerFamily: "kimi",
-  });
+  assert.equal(record.cycleId, "c1");
+  assert.equal(record.title, "add version flag");
+  assert.equal(record.kind, "feature");
+  assert.equal(record.outcome, "merged");
+  assert.deepEqual(record.reasons, []);
+  assert.deepEqual(record.files, ["core/version.ts"]);
+  assert.equal(record.implementerFamily, "deepseek");
+  assert.equal(record.reviewerFamily, "kimi");
+  assert.match(record.startedAt, /^\d{4}-\d{2}-\d{2}T/);
+  assert.ok(record.durationMs >= 0);
+  assert.equal(typeof record.requests, "number");
+  assert.equal(typeof record.tokens, "number");
   assert.deepEqual(h.records, [record]);
 });
 
@@ -283,9 +285,10 @@ test("post-merge ratchet failure reverts; ratchet and revert errors are recorded
 
   const revertErr = harness({ ratchet: { ok: false }, revertError: new Error("conflict") });
   const r3 = await runCycle(revertErr.cycleSpec, revertErr.ports, revertErr.opts);
-  assert.equal(r3.outcome, "error");
+  // a failed revert leaves a regressed merge in place → escalate to a human, not a quiet error
+  assert.equal(r3.outcome, "escalated");
   assert.deepEqual(r3.reasons, ["ratchet failed: regression on main", "revert error: conflict"]);
-  assert.deepEqual(revertErr.calls.slice(-3), ["ratchet", "revert", "halt:error"]);
+  assert.deepEqual(revertErr.calls.slice(-3), ["ratchet", "revert", "halt:escalated"]);
 });
 
 test("port failures at implement, verify, bench, review, or merge become error records", async () => {

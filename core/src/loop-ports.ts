@@ -132,18 +132,20 @@ export function createLocalPorts(config: LocalPortsConfig): LoopPorts {
 
     async merge(candidate: Candidate): Promise<void> {
       if (!worktree) throw new Error("no active worktree");
+      // Local merge only. Pushing waits until the ratchet proves main is still green.
       lastMergeSha = await manager.merge(worktree, `taammul: merge cycle ${candidate.id}`);
       await cleanup(true);
-      if (config.push) await git(config.repoRoot, ["push", "origin", "HEAD"]);
     },
 
-    /** Post-merge ratchet: re-run the bench on the merged repo. */
+    /** Post-merge ratchet: re-run the bench on the merged repo, then push if green. */
     async ratchet(candidate: Candidate): Promise<RatchetResult> {
       const verdict = await config.bench(config.repoRoot, candidate);
       const failures = verdictFailures(verdict);
-      return failures.length === 0
-        ? { ok: true }
-        : { ok: false, detail: `post-merge bench regression: ${failures.join(", ")}` };
+      if (failures.length > 0) {
+        return { ok: false, detail: `post-merge bench regression: ${failures.join(", ")}` };
+      }
+      if (config.push) await git(config.repoRoot, ["push", "origin", "HEAD"]);
+      return { ok: true };
     },
 
     async revert(_candidate: Candidate, _reasons: readonly string[]): Promise<void> {

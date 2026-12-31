@@ -63,6 +63,11 @@ export interface CycleRecord {
   files: string[];
   implementerFamily: string | null;
   reviewerFamily: string | null;
+  startedAt: string;
+  endedAt: string;
+  durationMs: number;
+  requests: number;
+  tokens: number;
 }
 
 export interface LoopPorts {
@@ -111,6 +116,8 @@ export async function runCycle(
 
   const budget = opts.budget ?? new BudgetGovernor(DEFAULT_CAPS);
   const telemetryOk = ports.ledger !== undefined;
+  const startedMs = Date.now();
+  const startedAt = new Date(startedMs).toISOString();
 
   const record = (
     outcome: CycleOutcome,
@@ -118,6 +125,7 @@ export async function runCycle(
     candidate?: Candidate,
     reviewerFamily?: string,
   ): CycleRecord => {
+    const endedMs = Date.now();
     const entry: CycleRecord = {
       cycleId: spec.id,
       title: spec.title,
@@ -127,6 +135,11 @@ export async function runCycle(
       files: candidate ? [...candidate.files] : [],
       implementerFamily: opts.implementerFamily,
       reviewerFamily: reviewerFamily ?? null,
+      startedAt,
+      endedAt: new Date(endedMs).toISOString(),
+      durationMs: endedMs - startedMs,
+      requests: budget.cycleRequests,
+      tokens: budget.cycleTokens,
     };
     ports.ledger?.(entry);
     return entry;
@@ -256,9 +269,10 @@ export async function runCycle(
       try {
         await ports.revert(candidate, reasons);
       } catch (err) {
+        // A failed auto-revert leaves a regressed merge in place: escalate to a human.
         reasons.push(`revert error: ${message(err)}`);
-        await ports.halt(spec, candidate, "error", reasons);
-        return record("error", reasons, candidate, review.reviewerFamily);
+        await ports.halt(spec, candidate, "escalated", reasons);
+        return record("escalated", reasons, candidate, review.reviewerFamily);
       }
       return record("reverted", reasons, candidate, review.reviewerFamily);
     }

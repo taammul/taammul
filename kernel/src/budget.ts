@@ -12,7 +12,7 @@ export class BudgetError extends Error {
 
 export interface LedgerEntry {
   ts: number;
-  kind: "cycle" | "reserve" | "settle";
+  kind: "cycle" | "reserve" | "settle" | "spend";
   [key: string]: unknown;
 }
 
@@ -36,6 +36,8 @@ export class BudgetGovernor {
   #cyclesToday = 0;
   #cycleOpen = false;
   #cycleRequests = 0;
+  #cycleTokens = 0;
+  #cycleSpend = 0;
   #turnOpen = false;
   #turnRequests = 0;
   #turnTokens = 0;
@@ -61,6 +63,9 @@ export class BudgetGovernor {
     }
     this.#cyclesToday += 1;
     this.#cycleRequests = 0;
+    this.#cycleTokens = 0;
+    this.#cycleSpend = 0;
+    this.#exceeded = false;
     this.#cycleOpen = true;
     this.#emit({ kind: "cycle", cyclesToday: this.#cyclesToday });
   }
@@ -106,6 +111,7 @@ export class BudgetGovernor {
     this.#turnRequests += 1;
     this.#cycleRequests += 1;
     this.#turnTokens += estimatedTokens;
+    this.#cycleTokens += estimatedTokens;
     const id = ++this.#seq;
     this.#emit({ kind: "reserve", id, label, tokens: estimatedTokens });
 
@@ -118,6 +124,7 @@ export class BudgetGovernor {
       settled = true;
       // The turn may have closed; adjust the current turn's counter as a correction.
       this.#turnTokens = Math.max(0, this.#turnTokens - estimatedTokens + actualTokens);
+      this.#cycleTokens = Math.max(0, this.#cycleTokens - estimatedTokens + actualTokens);
       this.#emit({ kind: "settle", id, reserved: estimatedTokens, actual: actualTokens });
     };
     return { reservedTokens: estimatedTokens, settle };
@@ -128,9 +135,47 @@ export class BudgetGovernor {
     return this.#cyclesToday;
   }
 
-  /** True once any cap has refused a reservation or cycle in this governor's lifetime. */
+  /** True once a cap or spend rule refused something in the *current* cycle. Reset on startCycle. */
   get exceeded(): boolean {
     return this.#exceeded;
+  }
+
+  get cycleRequests(): number {
+    return this.#cycleRequests;
+  }
+
+  get cycleTokens(): number {
+    return this.#cycleTokens;
+  }
+
+  get cycleSpend(): number {
+    return this.#cycleSpend;
+  }
+
+  /**
+   * Record actual spend against the cycle cap and the human-approval threshold (K3.4).
+   * Cumulative spend above `humanApprovalThreshold` requires a recorded approver;
+   * above `cycleSpendCap` is refused. Both mark the cycle as over budget.
+   */
+  recordSpend(amount: number, approval?: { approvedBy: string }): void {
+    if (!this.#cycleOpen) throw new Error("cannot record spend outside a cycle");
+    const total = this.#cycleSpend + amount;
+    const decision = spendDecision(this.#caps, total, approval?.approvedBy);
+    if (decision === "over_cap") {
+      this.#exceeded = true;
+      throw new BudgetError(`cycle spend cap exceeded (${this.#caps.cycleSpendCap})`);
+    }
+    if (decision === "needs_human_approval") {
+      this.#exceeded = true;
+      throw new BudgetError("spend requires recorded human approval");
+    }
+    this.#cycleSpend = total;
+    this.#emit({
+      kind: "spend",
+      amount,
+      cycleSpend: total,
+      ...(approval ? { approvedBy: approval.approvedBy } : {}),
+    });
   }
 
   #emit(entry: { kind: LedgerEntry["kind"]; [key: string]: unknown }): void {

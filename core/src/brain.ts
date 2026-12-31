@@ -2,7 +2,7 @@
 // agent loop, gate, and budget. Transport-agnostic: any channel with
 // send + onMessage works (loopback for bench, bridges live in interface repos).
 
-import { PermissionGate, type ActionRequest, type Decision } from "../../kernel/src/gate.ts";
+import { GateError, PermissionGate, type ActionRequest, type AlwaysStore, type Decision } from "../../kernel/src/gate.ts";
 import { BudgetGovernor, type LedgerEntry } from "../../kernel/src/budget.ts";
 import { DEFAULT_CAPS, type BudgetCaps } from "../../kernel/src/policy.ts";
 import {
@@ -11,6 +11,7 @@ import {
   type BrainState,
   type InboundMessage,
   type OutboundMessage,
+  type PermissionCancelReason,
   type ProtocolMessage,
 } from "../../protocol/src/index.ts";
 import { Agent, type TurnResult } from "./agent.ts";
@@ -34,6 +35,10 @@ export interface BrainOptions {
   maxSteps?: number;
   now?: () => number;
   onLedger?: (entry: LedgerEntry) => void;
+  /** Consent wait before deny (K2.3). */
+  consentTimeoutMs?: number;
+  /** User's own "always allow" store, keyed by tool + risk (K2.5). High-risk never stored. */
+  alwaysStore?: AlwaysStore;
 }
 
 export interface BrainConnection {
@@ -45,8 +50,8 @@ export interface BrainConnection {
 interface PendingAsk {
   turnId: string;
   options: Set<Decision>;
-  resolve: (decision: Decision) => void;
-  cleanup: () => void;
+  respond: (decision: Decision) => void;
+  cancel: (reason: PermissionCancelReason) => void;
 }
 
 const CAPABILITIES = ["tools", "permissions"] as const;
@@ -86,6 +91,8 @@ export function attachBrain(channel: BrainChannel, opts: BrainOptions): BrainCon
   const gate = new PermissionGate({
     policy: opts.policy ?? (() => "ask"),
     now: opts.now ?? (() => Date.now()),
+    ...(opts.consentTimeoutMs !== undefined ? { consentTimeoutMs: opts.consentTimeoutMs } : {}),
+    ...(opts.alwaysStore ? { alwaysStore: opts.alwaysStore } : {}),
     ask: (req, signal) => {
       if (closed.value) return Promise.resolve("deny");
       const requestId = `perm-${++permSeq}`;
@@ -93,19 +100,30 @@ export function attachBrain(channel: BrainChannel, opts: BrainOptions): BrainCon
         req.risk === "high" ? ["allow_once", "deny"] : ["allow_once", "allow_always", "deny"];
 
       return new Promise<Decision>((resolve) => {
-        const finish = (decision: Decision): void => {
-          if (!pendingAsks.has(requestId)) return;
+        let done = false;
+        const finish = (decision: Decision, cancelReason?: PermissionCancelReason): void => {
+          if (done) return;
+          done = true;
           pendingAsks.delete(requestId);
           signal?.removeEventListener("abort", onAbort);
+          if (cancelReason !== undefined) {
+            // The consent card is withdrawn (P4 / K2.3).
+            send({ v: 0, type: "permission.cancel", requestId, turnId: req.turnId, reason: cancelReason });
+          }
           resolve(decision);
           syncState();
         };
-        const onAbort = (): void => finish("deny");
+        const onAbort = (): void => {
+          const reason: unknown = signal?.reason;
+          const cancelReason: PermissionCancelReason =
+            reason instanceof GateError && reason.code === "timeout" ? "timeout" : "cancelled";
+          finish("deny", cancelReason);
+        };
         pendingAsks.set(requestId, {
           turnId: req.turnId,
           options: new Set(options),
-          resolve: finish,
-          cleanup: () => signal?.removeEventListener("abort", onAbort),
+          respond: (decision) => finish(decision),
+          cancel: (reason) => finish("deny", reason),
         });
         signal?.addEventListener("abort", onAbort, { once: true });
         syncState();
@@ -168,7 +186,7 @@ export function attachBrain(channel: BrainChannel, opts: BrainOptions): BrainCon
     send({ v: 0, type: "turn.completed", turnId, reason: result.reason });
 
     for (const ask of [...pendingAsks.values()]) {
-      if (ask.turnId === turnId) ask.resolve("deny");
+      if (ask.turnId === turnId) ask.cancel("turn_ended");
     }
     gate.revokeTurn(turnId);
     active = null;
@@ -191,7 +209,7 @@ export function attachBrain(channel: BrainChannel, opts: BrainOptions): BrainCon
           : null;
       if (rawRecord?.["type"] === "permission.response" && typeof rawRecord["requestId"] === "string") {
         const ask = pendingAsks.get(rawRecord["requestId"]);
-        if (ask) ask.resolve("deny");
+        if (ask) ask.respond("deny");
       }
       send({ v: 0, type: "error", code: pe.code, message: pe.message, fatal: false });
       return;
@@ -227,7 +245,7 @@ export function attachBrain(channel: BrainChannel, opts: BrainOptions): BrainCon
       case "permission.response": {
         const ask = pendingAsks.get(msg.requestId);
         if (!ask) break; // P3: unknown/expired request ids are ignored
-        ask.resolve(ask.options.has(msg.decision) ? msg.decision : "deny");
+        ask.respond(ask.options.has(msg.decision) ? msg.decision : "deny");
         break;
       }
     }
@@ -245,7 +263,7 @@ export function attachBrain(channel: BrainChannel, opts: BrainOptions): BrainCon
         gate.revokeTurn(active.turnId);
         active = null;
       }
-      for (const ask of [...pendingAsks.values()]) ask.resolve("deny");
+      for (const ask of [...pendingAsks.values()]) ask.cancel("cancelled");
       pendingAsks.clear();
       queue.length = 0;
       if (ownsBudget) {

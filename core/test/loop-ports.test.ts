@@ -304,7 +304,7 @@ test("ratchet error also reverts; a revert failure becomes an error record", asy
       protectedPatterns: patterns,
       implementerFamily: "deepseek",
     });
-    assert.equal(second.outcome, "error");
+    assert.equal(second.outcome, "escalated");
     assert.ok(second.reasons.some((r) => /revert error: no merge commit to revert/.test(r)));
   } finally {
     await fx.cleanup();

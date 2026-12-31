@@ -86,10 +86,13 @@ export class PermissionGate {
   async authorize(req: ActionRequest, signal?: AbortSignal): Promise<Grant> {
     if (signal?.aborted) throw new GateError("aborted", "turn aborted before authorization");
 
-    // High-risk actions are always asked, regardless of policy or stored blessings.
-    const remembered = req.risk !== "high" && this.#always?.has(req.tool) === true;
-    const verdict: PolicyResult = req.risk === "high" ? "ask" : remembered ? "allow" : this.#policy(req);
-    if (verdict === "deny") throw new GateError("denied", `denied by policy: ${req.tool}`);
+    // Policy is evaluated first and a deny always wins. A remembered blessing can
+    // only turn "ask" into "allow" for non-high-risk tools, keyed by tool + risk.
+    const base: PolicyResult = req.risk === "high" ? "ask" : this.#policy(req);
+    if (base === "deny") throw new GateError("denied", `denied by policy: ${req.tool}`);
+    const key = `${req.tool}:${req.risk}`;
+    const remembered = req.risk !== "high" && this.#always?.has(key) === true;
+    const verdict: PolicyResult = base === "ask" && remembered ? "allow" : base;
 
     if (verdict === "ask") {
       const raw: unknown = await this.#consent(req, signal);
@@ -98,7 +101,7 @@ export class PermissionGate {
       if (raw !== "allow_once" && raw !== "allow_always") {
         throw new GateError("denied", `denied by user: ${req.tool}`);
       }
-      if (raw === "allow_always" && req.risk !== "high") this.#always?.remember(req.tool);
+      if (raw === "allow_always" && req.risk !== "high") this.#always?.remember(key);
     }
 
     const issuedAt = this.#now();
@@ -146,22 +149,26 @@ export class PermissionGate {
   #consent(req: ActionRequest, signal?: AbortSignal): Promise<unknown> {
     return new Promise<unknown>((resolve, reject) => {
       let settled = false;
-      const onAbort = (): void =>
-        finish(() => reject(new GateError("aborted", "aborted while awaiting consent")));
-      const timer = setTimeout(
-        () => finish(() => reject(new GateError("timeout", "consent timed out"))),
-        this.#consentTimeoutMs,
-      );
-      const cleanup = (): void => {
-        clearTimeout(timer);
-        signal?.removeEventListener("abort", onAbort);
-      };
+      // Passed to the asker so a timeout or turn abort cancels the pending consent
+      // request (brain removes the ask and emits permission.cancel with the reason).
+      const askAbort = new AbortController();
       const finish = (action: () => void): void => {
         if (settled) return;
         settled = true;
-        cleanup();
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
         action();
       };
+      const onAbort = (): void => {
+        const err = new GateError("aborted", "aborted while awaiting consent");
+        askAbort.abort(err);
+        finish(() => reject(err));
+      };
+      const timer = setTimeout(() => {
+        const err = new GateError("timeout", "consent timed out");
+        askAbort.abort(err);
+        finish(() => reject(err));
+      }, this.#consentTimeoutMs);
 
       if (signal?.aborted) {
         onAbort();
@@ -171,7 +178,7 @@ export class PermissionGate {
 
       let pending: Promise<unknown>;
       try {
-        pending = Promise.resolve(this.#ask(req, signal));
+        pending = Promise.resolve(this.#ask(req, askAbort.signal));
       } catch (err) {
         finish(() => reject(err instanceof Error ? err : new Error(String(err))));
         return;

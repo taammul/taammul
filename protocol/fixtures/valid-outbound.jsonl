@@ -12,3 +12,4 @@
 {"v":0,"type":"turn.completed","turnId":"turn-3","reason":"error"}
 {"v":0,"type":"error","code":"budget_exhausted","message":"turn request cap reached","fatal":false}
 {"v":0,"type":"error","code":"invalid_message","message":"bad frame"}
+{"v":0,"type":"permission.cancel","requestId":"perm-1","turnId":"turn-1","reason":"timeout"}

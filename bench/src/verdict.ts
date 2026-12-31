@@ -27,11 +27,16 @@ async function runBenchInWorktree(worktreePath: string): Promise<Scorecard> {
     const result = await execFileAsync(process.execPath, args, {
       cwd: MAIN_ROOT,
       maxBuffer: 32 * 1024 * 1024,
+      timeout: 30_000,
+      killSignal: "SIGKILL",
     });
     stdout = String(result.stdout);
   } catch (err) {
-    const e = err as { stdout?: string | Buffer; stderr?: string | Buffer };
+    const e = err as { stdout?: string | Buffer; stderr?: string | Buffer; killed?: boolean; signal?: string };
     stdout = String(e.stdout ?? "");
+    if (e.killed === true || e.signal === "SIGKILL") {
+      throw new Error("bench subprocess timed out after 30000ms");
+    }
     if (stdout.trim() === "") {
       throw new Error(`bench subprocess failed: ${String(e.stderr ?? "").slice(-1000)}`);
     }

@@ -107,3 +107,9 @@ test("dependency and secret files escalate in every mode", () => {
     }
   }
 });
+
+test("changes to test files escalate as sensitive (test integrity)", () => {
+  const decision = decideMerge(good({ mode: "bootstrap", files: ["core/test/agent.test.ts"] }));
+  assert.equal(decision.action, "human");
+  assert.ok(decision.reasons.includes("sensitive:test:core/test/agent.test.ts"), JSON.stringify(decision.reasons));
+});
