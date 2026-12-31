@@ -1,0 +1,1 @@
+`applyDiscount(price, percent)` in `src/discount.mjs` should return the price after applying a percentage discount (for example `applyDiscount(100, 20)` should return `80`). The current implementation is wrong. Fix the bug. Follow the project instructions in AGENTS.md.

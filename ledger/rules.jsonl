@@ -1,6 +1,6 @@
 {"id": "PROC-01", "home": "PROCESS.md", "created": "2026-12-30", "lastAblated": null, "effect": "untested", "verifyBy": "2027-06-30", "source": "initial PROCESS.md (bootstrap)"}
 {"id": "PROC-02", "home": "PROCESS.md", "created": "2026-12-30", "lastAblated": null, "effect": "untested", "verifyBy": "2027-06-30", "source": "initial PROCESS.md (bootstrap)"}
-{"id": "PROC-03", "home": "PROCESS.md", "created": "2026-12-30", "lastAblated": "2026-12-31", "effect": "inconclusive_single_run", "verifyBy": "2027-06-30", "source": "initial PROCESS.md (bootstrap); enforced by bench new-case check"}
+{"id": "PROC-03", "home": "PROCESS.md", "created": "2026-12-30", "lastAblated": "2026-12-31", "effect": "load_bearing", "verifyBy": "2027-06-30", "source": "initial PROCESS.md (bootstrap); enforced by bench new-case check"}
 {"id": "PROC-04", "home": "PROCESS.md", "created": "2026-12-30", "lastAblated": null, "effect": "untested", "verifyBy": "2027-06-30", "source": "initial PROCESS.md (bootstrap); retro step wired in cycle-cli 2026-12-31"}
 {"id": "PROC-05", "home": "PROCESS.md", "created": "2026-12-30", "lastAblated": null, "effect": "untested", "verifyBy": "2027-06-30", "source": "initial PROCESS.md (bootstrap); enforced by instruction linter"}
 {"id": "PROC-06", "home": "PROCESS.md", "created": "2026-12-30", "lastAblated": null, "effect": "untested", "verifyBy": "2027-06-30", "source": "initial PROCESS.md (bootstrap); budgets in kernel/instruction-budgets.json"}
@@ -11,7 +11,7 @@
 {"id": "PROC-11", "home": "PROCESS.md", "created": "2026-12-30", "lastAblated": null, "effect": "untested", "verifyBy": "2027-06-30", "source": "gated-cycle-002 PR #3 bot merge + branch protection GH006 probe"}
 {"id": "IMPL-01", "home": "PROCESS.md", "created": "2026-12-30", "lastAblated": null, "effect": "untested", "verifyBy": "2027-06-30", "source": "initial PROCESS.md (bootstrap)"}
 {"id": "IMPL-02", "home": "PROCESS.md", "created": "2026-12-30", "lastAblated": null, "effect": "untested", "verifyBy": "2027-06-30", "source": "initial PROCESS.md (bootstrap)"}
-{"id": "IMPL-03", "home": "PROCESS.md", "created": "2026-12-30", "lastAblated": "2026-12-31", "effect": "no_effect_observed", "verifyBy": "2027-06-30", "source": "initial PROCESS.md (bootstrap)"}
+{"id": "IMPL-03", "home": "PROCESS.md", "created": "2026-12-30", "lastAblated": "2026-12-31", "effect": "uncovered", "verifyBy": "2027-06-30", "source": "initial PROCESS.md (bootstrap)"}
 {"id": "IMPL-04", "home": "PROCESS.md", "created": "2026-12-30", "lastAblated": null, "effect": "untested", "verifyBy": "2027-06-30", "source": "real-cycle-001 worktree PWD bug + nested node --test NODE_TEST_CONTEXT bug"}
 {"id": "IMPL-05", "home": "PROCESS.md", "created": "2026-12-30", "lastAblated": null, "effect": "untested", "verifyBy": "2027-06-30", "source": "review round 1/4: candidate-controlled HEAD~1 in review and fail-before"}
 {"id": "REV-01", "home": "PROCESS.md", "created": "2026-12-30", "lastAblated": null, "effect": "untested", "verifyBy": "2027-06-30", "source": "initial PROCESS.md (bootstrap); enforced in kernel loop"}

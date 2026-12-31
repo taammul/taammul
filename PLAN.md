@@ -47,11 +47,12 @@ Baseline = all boxes checked and CONSTITUTION §4 criteria (1)–(7) satisfied.
       runner `pnpm external --arm opencode`; report in `ledger/external/` (3/3, 76.2% cache hit, 9 tool calls, 28.0s, ~79.8k prompt tokens)
 - [x] External calibration arm B (Taammul brain via CLI): live provider (stateless OpenCode gateway),
       coding tools, `taammul run` CLI (repo taammul/taammul-cli); report (3/3, 61.3% cache hit, 9 tool calls, 22.3s, ~12.9k prompt tokens)
-- [ ] Telemetry → retro step at cycle end; candidate process changes as PRs
-- [ ] `devbench/` seeded from real development history
-- [ ] Instruction linter live (budget, duplicates, conflict, provenance, ablation)
+- [x] Telemetry → retro step at cycle end (ledger/retro.jsonl, `pnpm retro`); candidate process changes as PRs
+- [x] `devbench/` seeded: path-sandbox-bug, cache-hit-rate-denominator, require-regression-test; repeats (N=3), coverage tags (`devbench/v1/coverage.json`)
+- [x] Instruction linter live (budget, duplicates, conflict, provenance, staleness); ablation tooling `pnpm ablate` (coverage-gated, repeats)
+- [x] First valid ablation: PROC-03 load-bearing (require-regression-test pass rate 0.67 -> 0.00 without it, N=3); uncovered rules skipped, not pruned
 - [ ] Instruction bisect + scorecards keyed by instruction revision
-- [ ] `playbooks/` populated from retro lessons
+- [x] `playbooks/` populated from retro lessons (PB-01..PB-03)
 
 ## Phase 3 — Sustenance and research
 

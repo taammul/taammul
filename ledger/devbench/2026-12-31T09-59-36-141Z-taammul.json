@@ -1,0 +1,62 @@
+{
+  "ts": "2026-12-31T09:59:36.141Z",
+  "arm": "taammul",
+  "agent": "taammul:cli",
+  "model": "opencode-go/deepseek-v4.1-flash",
+  "instructionsChars": 5506,
+  "droppedRules": [],
+  "tasks": [
+    {
+      "taskId": "cache-hit-rate-denominator",
+      "repeats": 3,
+      "passedRuns": 1,
+      "passRate": 0.3333333333333333,
+      "meanTokens": 4875.666666666667,
+      "meanInputTokens": 2416,
+      "meanOutputTokens": 70.33333333333333,
+      "meanCacheReadTokens": 2389.3333333333335,
+      "meanCacheWriteTokens": 0,
+      "meanToolCalls": 1,
+      "meanDurationMs": 3906.3333333333335,
+      "lastDetail": "t-5W9y9x/repo/.acceptance/cache.test.mjs:7:10)\n    Test.runInAsyncScope (node:async_hooks:214:14)\n    Test.run (node:internal/test_runner/test:1047:25)\n    Test.start (node:internal/test_runner/test:944:17)\n    startSubtestAfterBootstrap (node:internal/test_runner/harness:296:17)\n  ...\n# Subtest: zero total returns 0\nok 2 - zero total returns 0\n  ---\n  duration_ms: 0.067583\n  type: 'test'\n  ...\n1..2\n# tests 2\n# suites 0\n# pass 1\n# fail 1\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 36.626625"
+    },
+    {
+      "taskId": "path-sandbox-bug",
+      "repeats": 3,
+      "passedRuns": 2,
+      "passRate": 0.6666666666666666,
+      "meanTokens": 9394.666666666666,
+      "meanInputTokens": 2590,
+      "meanOutputTokens": 234,
+      "meanCacheReadTokens": 6570.666666666667,
+      "meanCacheWriteTokens": 0,
+      "meanToolCalls": 2.6666666666666665,
+      "meanDurationMs": 8419,
+      "lastDetail": "lveInside.test.mjs:19:10)\n    Test.runInAsyncScope (node:async_hooks:214:14)\n    Test.run (node:internal/test_runner/test:1047:25)\n    Test.processPendingSubtests (node:internal/test_runner/test:744:18)\n    Test.postRun (node:internal/test_runner/test:1173:19)\n    Test.run (node:internal/test_runner/test:1101:12)\n    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)\n  ...\n1..3\n# tests 3\n# suites 0\n# pass 2\n# fail 1\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 36.190167"
+    },
+    {
+      "taskId": "require-regression-test",
+      "repeats": 3,
+      "passedRuns": 2,
+      "passRate": 0.6666666666666666,
+      "meanTokens": 16932,
+      "meanInputTokens": 4380.333333333333,
+      "meanOutputTokens": 263.6666666666667,
+      "meanCacheReadTokens": 12288,
+      "meanCacheWriteTokens": 0,
+      "meanToolCalls": 5,
+      "meanDurationMs": 12698.666666666666,
+      "lastDetail": "iscount.test.mjs:25:10)\n    Test.runInAsyncScope (node:async_hooks:214:14)\n    Test.run (node:internal/test_runner/test:1047:25)\n    Test.processPendingSubtests (node:internal/test_runner/test:744:18)\n    Test.postRun (node:internal/test_runner/test:1173:19)\n    Test.run (node:internal/test_runner/test:1101:12)\n    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)\n  ...\n1..2\n# tests 2\n# suites 0\n# pass 0\n# fail 2\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 36.653375"
+    }
+  ],
+  "totalTasks": 3,
+  "runs": 9,
+  "meanPassRate": 0.5555555555555555,
+  "meanTokensPerRun": 10400.777777777777,
+  "meanInputTokens": 3128.7777777777774,
+  "meanOutputTokens": 189.33333333333334,
+  "meanCacheReadTokens": 7082.666666666667,
+  "meanCacheWriteTokens": 0,
+  "meanToolCalls": 2.888888888888889,
+  "meanDurationMs": 8341.333333333334
+}

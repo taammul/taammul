@@ -1,0 +1,7 @@
+{
+  "tasks": {
+    "cache-hit-rate-denominator": [],
+    "path-sandbox-bug": [],
+    "require-regression-test": ["PROC-03"]
+  }
+}
