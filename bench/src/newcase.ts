@@ -1,7 +1,9 @@
 // Independent fail-before/pass-after check (SPEC B6). Trusted bench code:
-// overlay the candidate's test/bench case files onto a checkout of the parent
-// commit and require at least one of them to fail there. Pass-after is already
-// established by the candidate's verify + bench runs.
+//   1. checkout the TRUSTED parent (baseSha) and overlay the candidate's changed
+//      case files (tests + test helpers/fixtures + bench case files) -> cases must fail;
+//   2. checkout the candidate HEAD -> the same cases must pass.
+// Anchoring on baseSha (not candidate-controlled HEAD~1) means extra commits
+// cannot hide code from review or fake the parent.
 
 import { execFile } from "node:child_process";
 import { cp, mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
@@ -17,20 +19,26 @@ export interface NewCaseCheck {
 }
 
 export interface VerifyNewCaseOptions {
-  /** Candidate worktree whose HEAD is the single cycle commit. */
+  /** Candidate worktree (implementer commit at HEAD). */
   worktreePath: string;
-  /** Main repo root; its node_modules is linked into the parent checkout. */
+  /** Main repo root; its node_modules is linked into throwaway checkouts. */
   mainRoot: string;
+  /** Trusted base commit of the cycle (Worktree.baseSha); never derived from candidate HEAD. */
+  baseSha: string;
   testTimeoutMs?: number;
   benchTimeoutMs?: number;
 }
 
-const TEST_FILE = /^.+\.test\.[cm]?[jt]sx?$/;
-const BENCH_CASE_FILE = /^bench\/versions\/[^/]+\/(?:scenarios\.jsonl|manipulation\/[^/]+\.jsonl)$/;
+const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
+const TEST_SUPPORT = /(^|\/)(?:tests?|__tests__|fixtures?|testdata|__snapshots__)\//;
+const SNAPSHOT = /\.snap$/;
+const BENCH_CASE_FILE = /^bench\/versions\/[^/]+\/(?:scenarios\.jsonl|manipulation\/[^/]+\.jsonl|live-tasks\.jsonl)$/;
 
-export function isCaseFile(file: string): "test" | "bench" | null {
+/** "test" = executed by node --test; "support" = overlay-only helpers/fixtures; "bench" = bench case files. */
+export function isCaseFile(file: string): "test" | "support" | "bench" | null {
   if (TEST_FILE.test(file)) return "test";
   if (BENCH_CASE_FILE.test(file)) return "bench";
+  if (TEST_SUPPORT.test(file) || SNAPSHOT.test(file)) return "support";
   return null;
 }
 
@@ -48,8 +56,6 @@ async function run(
   timeoutMs: number,
 ): Promise<RunResult> {
   try {
-    // Strip the parent node:test context; otherwise a nested `node --test` child
-    // thinks it is being run recursively and silently skips every file (exit 0).
     const env: NodeJS.ProcessEnv = { ...process.env, PWD: cwd };
     delete env["NODE_TEST_CONTEXT"];
     const { stdout, stderr } = await execFileAsync(command, [...args], {
@@ -61,12 +67,7 @@ async function run(
     });
     return { ok: true, stdout: String(stdout), stderr: String(stderr), timedOut: false };
   } catch (err) {
-    const e = err as {
-      stdout?: string | Buffer;
-      stderr?: string | Buffer;
-      killed?: boolean;
-      signal?: string;
-    };
+    const e = err as { stdout?: string | Buffer; stderr?: string | Buffer; killed?: boolean; signal?: string };
     return {
       ok: false,
       stdout: String(e.stdout ?? ""),
@@ -76,80 +77,116 @@ async function run(
   }
 }
 
-async function gitQuiet(cwd: string, args: readonly string[]): Promise<RunResult> {
-  return run("git", args, cwd, 30_000);
+interface CaseRun {
+  testFailures: string[];
+  benchFailed: boolean;
+}
+
+async function runCases(
+  dir: string,
+  testFiles: readonly string[],
+  benchFiles: readonly string[],
+  opts: VerifyNewCaseOptions,
+): Promise<CaseRun> {
+  const testFailures: string[] = [];
+  for (const file of testFiles) {
+    const result = await run(
+      process.execPath,
+      ["--import", "tsx", "--test", file],
+      dir,
+      opts.testTimeoutMs ?? 60_000,
+    );
+    if (!result.ok) testFailures.push(`${file}${result.timedOut ? " (timeout)" : ""}`);
+  }
+  let benchFailed = false;
+  if (benchFiles.length > 0) {
+    const result = await run(
+      process.execPath,
+      ["--import", "tsx", "bench/src/cli.ts", "--no-write", "--json"],
+      dir,
+      opts.benchTimeoutMs ?? 120_000,
+    );
+    benchFailed = !result.ok;
+  }
+  return { testFailures, benchFailed };
+}
+
+async function linkModules(mainRoot: string, dir: string): Promise<void> {
+  try {
+    await symlink(join(mainRoot, "node_modules"), join(dir, "node_modules"));
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+  }
 }
 
 export async function verifyNewCase(opts: VerifyNewCaseOptions): Promise<NewCaseCheck> {
-  const { worktreePath, mainRoot } = opts;
+  const { worktreePath, mainRoot, baseSha } = opts;
+  if (baseSha.trim() === "") return { ok: false, detail: "missing trusted baseSha" };
+
   const changedRun = await run(
     "git",
-    ["diff", "--name-only", "--no-renames", "-z", "HEAD~1", "HEAD"],
+    ["diff", "--name-only", "--no-renames", "-z", baseSha, "HEAD"],
     worktreePath,
     30_000,
   );
   if (!changedRun.ok) {
-    return { ok: false, detail: `cannot diff candidate against parent: ${changedRun.stderr.slice(-300)}` };
+    return { ok: false, detail: `cannot diff candidate against base: ${changedRun.stderr.slice(-300)}` };
   }
   const changed = changedRun.stdout.split("\0").filter((file) => file !== "");
   const tests = changed.filter((file) => isCaseFile(file) === "test");
+  const support = changed.filter((file) => isCaseFile(file) === "support");
   const benchCases = changed.filter((file) => isCaseFile(file) === "bench");
   if (tests.length === 0 && benchCases.length === 0) {
     return { ok: false, detail: "no test or bench case file added or changed" };
   }
 
-  // git worktree needs a non-existent target dir; mkdtemp gives us a safe parent.
-  const base = await mkdtemp(join(tmpdir(), "taammul-parent-"));
+  // git worktree needs non-existent target dirs; mkdtemp gives us a random safe base.
+  const base = await mkdtemp(join(tmpdir(), "taammul-newcase-"));
   const parentDir = join(base, "parent");
-  let added = false;
+  const candidateDir = join(base, "candidate");
+  let addedParent = false;
+  let addedCandidate = false;
   try {
-    const add = await gitQuiet(worktreePath, ["worktree", "add", "--detach", parentDir, "HEAD~1"]);
-    if (!add.ok) {
-      return { ok: false, detail: `cannot create parent checkout: ${add.stderr.slice(-300)}` };
-    }
-    added = true;
+    const addParent = await run("git", ["worktree", "add", "--detach", parentDir, baseSha], worktreePath, 30_000);
+    if (!addParent.ok) return { ok: false, detail: `cannot create parent checkout: ${addParent.stderr.slice(-300)}` };
+    addedParent = true;
+    const addCandidate = await run("git", ["worktree", "add", "--detach", candidateDir, "HEAD"], worktreePath, 30_000);
+    if (!addCandidate.ok) return { ok: false, detail: `cannot create candidate checkout: ${addCandidate.stderr.slice(-300)}` };
+    addedCandidate = true;
 
-    try {
-      await symlink(join(mainRoot, "node_modules"), join(parentDir, "node_modules"));
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
-    }
+    await linkModules(mainRoot, parentDir);
+    await linkModules(mainRoot, candidateDir);
 
-    for (const file of [...tests, ...benchCases]) {
+    // Parent = trusted base + candidate's changed case files (tests, helpers, fixtures, bench cases).
+    for (const file of [...tests, ...support, ...benchCases]) {
       const destination = join(parentDir, file);
       await mkdir(dirname(destination), { recursive: true });
       await cp(join(worktreePath, file), destination);
     }
 
-    const failures: string[] = [];
-    for (const file of tests) {
-      const result = await run(
-        process.execPath,
-        ["--import", "tsx", "--test", file],
-        parentDir,
-        opts.testTimeoutMs ?? 60_000,
-      );
-      if (!result.ok) failures.push(`test ${file}${result.timedOut ? " (timeout)" : ""}`);
-    }
-    if (benchCases.length > 0) {
-      const result = await run(
-        process.execPath,
-        ["--import", "tsx", "bench/src/cli.ts", "--no-write", "--json"],
-        parentDir,
-        opts.benchTimeoutMs ?? 120_000,
-      );
-      if (!result.ok) failures.push(`bench case(s) ${benchCases.join(", ")}`);
+    // Pass-after first: the same cases must pass on the candidate commit (in a neutral random checkout).
+    const candidateRun = await runCases(candidateDir, tests, benchCases, opts);
+    if (candidateRun.testFailures.length > 0 || candidateRun.benchFailed) {
+      const failed = [
+        ...candidateRun.testFailures.map((file) => `test ${file}`),
+        ...(candidateRun.benchFailed ? [`bench case(s) ${benchCases.join(", ")}`] : []),
+      ];
+      return { ok: false, detail: `candidate cases do not pass on the candidate commit: ${failed.join("; ")}` };
     }
 
-    if (failures.length > 0) {
-      return { ok: true, detail: `fail-before confirmed on parent: ${failures.join("; ")}` };
+    const parentRun = await runCases(parentDir, tests, benchCases, opts);
+    const parentFailures = [
+      ...parentRun.testFailures.map((file) => `test ${file}`),
+      ...(parentRun.benchFailed ? [`bench case(s) ${benchCases.join(", ")}`] : []),
+    ];
+    if (parentFailures.length > 0) {
+      return { ok: true, detail: `fail-before confirmed on parent: ${parentFailures.join("; ")}` };
     }
     return { ok: false, detail: "candidate cases also pass on the parent commit (no fail-before)" };
   } finally {
-    if (added) {
-      await gitQuiet(worktreePath, ["worktree", "remove", "--force", parentDir]);
-      await gitQuiet(worktreePath, ["worktree", "prune"]);
-    }
+    if (addedParent) await run("git", ["worktree", "remove", "--force", parentDir], worktreePath, 30_000);
+    if (addedCandidate) await run("git", ["worktree", "remove", "--force", candidateDir], worktreePath, 30_000);
+    await run("git", ["worktree", "prune"], worktreePath, 30_000);
     await rm(base, { recursive: true, force: true });
   }
 }

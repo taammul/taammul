@@ -2,16 +2,12 @@
 // opencode CLI in throwaway directories, verifies the outcome deterministically,
 // records tokens / cache hit rate / duration, and deletes the scripted sessions.
 
-import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
-import { deleteOpenCodeSession, parseOpenCodeOutput } from "../../core/src/opencode.ts";
+import { deleteOpenCodeSession, runOpenCode } from "../../core/src/opencode.ts";
 import { cacheHitRate } from "../../kernel/src/usage.ts";
 import type { CheckResult } from "./types.ts";
-
-const execFileAsync = promisify(execFile);
 
 export type LiveCheck =
   | { type: "reply-regex"; pattern: string }
@@ -77,26 +73,16 @@ export async function runLiveTasks(opts: LiveRunOptions): Promise<LiveRunResult>
     const dir = await mkdtemp(join(tmpdir(), "taammul-live-"));
     let sessionId: string | null = null;
     try {
-      const args = [
-        "run",
-        "--format",
-        "json",
-        "--archived",
-        "--model",
-        opts.model,
-        "--title",
-        `taammul live ${task.id}`,
-        "--auto",
-        task.prompt,
-      ];
-      const { stdout } = await execFileAsync(opts.command ?? "opencode", args, {
+      const parsed = await runOpenCode({
         cwd: dir,
-        env: { ...process.env, PWD: dir },
-        timeout: opts.timeoutMs ?? 180_000,
-        maxBuffer: 64 * 1024 * 1024,
-        killSignal: "SIGKILL",
+        prompt: task.prompt,
+        model: opts.model,
+        agent: "build",
+        auto: true,
+        title: `taammul live ${task.id}`,
+        ...(opts.command !== undefined ? { command: opts.command } : {}),
+        ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
       });
-      const parsed = parseOpenCodeOutput(String(stdout));
       sessionId = parsed.sessionId;
       inputTokens += parsed.usage.inputTokens;
       cacheReadTokens += parsed.usage.cacheReadTokens;

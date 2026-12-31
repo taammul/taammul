@@ -124,6 +124,7 @@ export function createLocalPorts(config: LocalPortsConfig): LoopPorts {
           kind: spec.kind,
           files,
           addedFiles: addedFiles.filter((file) => files.includes(file)),
+          baseSha: worktree.baseSha,
           ...(usage !== undefined ? { usage } : {}),
         };
       } catch (err) {

@@ -28,6 +28,8 @@ export interface Candidate {
   files: readonly string[];
   /** Newly added files (as opposed to modified ones), e.g. a brand-new test file. */
   addedFiles?: readonly string[];
+  /** Trusted base commit the cycle worktree branched from (anchors review and fail-before). */
+  baseSha?: string;
   /** Implementer model usage (tokens + prompt-cache counters). */
   usage?: RoleUsage;
 }

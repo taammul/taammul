@@ -134,12 +134,14 @@ export async function runOpenCode(opts: RunOpenCodeOptions): Promise<OpenCodeRes
     }
     return result;
   } catch (err) {
-    if (err instanceof Error && err.message.startsWith("opencode produced no events")) throw err;
     const e = err as { stdout?: string | Buffer; stderr?: string | Buffer; killed?: boolean; signal?: string; message?: string };
+    // The failed run may still have created a session: clean it up before throwing.
+    const parsed = parseOpenCodeOutput(String(e.stdout ?? ""));
+    if (parsed.sessionId !== null) await deleteOpenCodeSession(parsed.sessionId, { command: opts.command ?? "opencode" });
+    if (err instanceof Error && err.message.startsWith("opencode produced no events")) throw err;
     if (e.killed === true || e.signal === "SIGKILL") {
       throw new Error(`opencode timed out after ${timeoutMs}ms`);
     }
-    const parsed = parseOpenCodeOutput(String(e.stdout ?? ""));
     const detail = String(e.stderr ?? "").trim() || parsed.text || e.message || "unknown error";
     throw new Error(`opencode failed: ${detail.slice(-1500)}`);
   }
@@ -223,6 +225,7 @@ export function createOpenCodeImplementer(
     config.log?.(
       `[implementer ${config.model}] ${usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens + usage.outputTokens} tokens, cache hit ${(usage.cacheHitRate * 100).toFixed(0)}%, session ${result.sessionId ?? "?"}`,
     );
+    if (result.sessionId !== null) await deleteOpenCodeSession(result.sessionId);
     return { usage };
   };
 }
@@ -241,9 +244,14 @@ export function createOpenCodeReviewer(
 ): (worktreePath: string, candidate: Candidate) => Promise<ReviewVerdict> {
   assertModelAllowed(config.model);
   return async (worktreePath, candidate) => {
+    const baseSha = candidate.baseSha;
+    if (baseSha === undefined || baseSha.trim() === "") {
+      throw new Error("candidate is missing trusted baseSha; refusing to review only HEAD~1");
+    }
     let diff = "";
     try {
-      diff = (await git(worktreePath, ["diff", "HEAD~1", "HEAD"])).stdout;
+      // Review every change since the trusted base, not just the last commit.
+      diff = (await git(worktreePath, ["diff", baseSha, "HEAD"])).stdout;
     } catch {
       diff = "(diff unavailable)";
     }
@@ -290,6 +298,7 @@ export function createOpenCodeReviewer(
     config.log?.(
       `[reviewer ${config.model}] ${usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens + usage.outputTokens} tokens, cache hit ${(usage.cacheHitRate * 100).toFixed(0)}%, session ${result.sessionId ?? "?"}`,
     );
+    if (result.sessionId !== null) await deleteOpenCodeSession(result.sessionId);
     const parsed = parseReviewVerdict(result.text);
     return {
       verdict: parsed.verdict,

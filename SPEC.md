@@ -147,10 +147,12 @@ offered options; anything else is treated as `deny`. `risk` is `low | medium | h
 - **B1** A bench version lives at `bench/versions/vN/` and is immutable once frozen.
 - **B2** Agents may add candidate tasks to `bench/proposed/`; only a human promotes to a new version.
 - **B3** The private holdout lives outside this repo (`~/.taammul/holdout`, override
-  `TAAMMUL_HOLDOUT_DIR`) as `scenarios.jsonl` + `external-text.jsonl`; it is run by the candidate
-  worktree's own `bench/src/holdout-cli.ts` (subprocess) and its contents are never visible to the
-  loop's model sessions. Missing holdout => `holdoutOk=null` (escalate); holdout failure blocks
-  auto-merge (`holdoutOk=false` => reject); pass => `true`.
+  `TAAMMUL_HOLDOUT_DIR`) as `scenarios.jsonl` + `external-text.jsonl`. The trusted parent reads it
+  and judges; a trusted probe (`bench/src/holdout-child.ts` from the main repo) runs the candidate
+  worktree's modules in a child process that receives scenarios WITHOUT expectations and WITHOUT
+  the holdout path, and returns raw observations. A probe crash/timeout/non-zero exit is a failed
+  holdout. Missing holdout => `holdoutOk=null` (escalate); failure blocks auto-merge
+  (`holdoutOk=false` => reject); pass => `true`.
 - **B4** Fixtures are JSONL records: `{id, layer, input, expect, tags}` reusable by any
   implementation in any language.
 - **B5** Noise rule: L4 metrics use N ≥ 3 runs per candidate on the same model snapshot; a

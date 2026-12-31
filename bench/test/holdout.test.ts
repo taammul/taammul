@@ -50,7 +50,7 @@ test("verifyHoldout: missing or empty holdout is reported as not configured", as
     const empty = await verifyHoldout({ worktreePath: MAIN_ROOT, holdoutDir: dir });
     assert.equal(empty.ran, true);
     assert.equal(empty.ok, false);
-    assert.match(empty.detail ?? "", /0\/0 holdout checks failed|holdout/);
+    assert.match(empty.detail ?? "", /holdout is empty/);
   });
 });
 
@@ -90,6 +90,22 @@ test("verifyHoldout: a failing holdout check makes the verdict false", async () 
       assert.equal(result.total, 2);
       assert.equal(result.failed, 1);
       assert.match(result.detail ?? "", /1\/2 holdout checks failed/);
+    },
+  );
+});
+
+test("verifyHoldout: a probe that cannot load the worktree fails closed", async () => {
+  await withHoldout(
+    { "scenarios.jsonl": JSON.stringify(scenario()) + "\n" },
+    async (dir) => {
+      const result = await verifyHoldout({
+        worktreePath: join(tmpdir(), "taammul-nonexistent-worktree-xyz"),
+        holdoutDir: dir,
+        timeoutMs: 20_000,
+      });
+      assert.equal(result.ran, true);
+      assert.equal(result.ok, false);
+      assert.match(result.detail ?? "", /probe exited|probe output invalid/);
     },
   );
 });

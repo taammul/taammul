@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { git } from "../../core/src/git.ts";
 import type { BenchVerdict } from "../../kernel/src/loop.ts";
 import { compareScorecards } from "./compare.ts";
 import { verifyHoldout } from "./holdout.ts";
@@ -49,14 +50,16 @@ async function runBenchInWorktree(worktreePath: string): Promise<Scorecard> {
 export async function benchVerdictForRepo(
   worktreePath: string,
   baselinePath: string,
-  opts: { holdoutDir?: string } = {},
+  opts: { holdoutDir?: string; baseSha?: string } = {},
 ): Promise<BenchVerdict> {
   const baseline = JSON.parse(readFileSync(baselinePath, "utf8")) as Scorecard;
   const card = await runBenchInWorktree(worktreePath);
   const regressions = compareScorecards(baseline, card);
   const regressed = (layer: LayerId): boolean => regressions.some((r) => r.layer === layer);
+  // Anchor to the cycle's trusted baseSha; standalone callers may fall back to HEAD~1.
+  const baseSha = opts.baseSha ?? (await git(worktreePath, ["rev-parse", "HEAD~1"])).stdout.trim();
   // Independent fail-before check: candidate test/bench cases must fail on the parent.
-  const newCase = await verifyNewCase({ worktreePath, mainRoot: MAIN_ROOT });
+  const newCase = await verifyNewCase({ worktreePath, mainRoot: MAIN_ROOT, baseSha });
   const holdout = await verifyHoldout({
     worktreePath,
     ...(opts.holdoutDir !== undefined ? { holdoutDir: opts.holdoutDir } : {}),

@@ -15,12 +15,7 @@ import { parseMode, type Mode } from "../../kernel/src/policy.ts";
 import { parseProtectedPaths } from "../../kernel/src/protected.ts";
 import { makeRoleUsage, type RoleUsage } from "../../kernel/src/usage.ts";
 import { createLocalPorts } from "./loop-ports.ts";
-import {
-  createOpenCodeImplementer,
-  createOpenCodeReviewer,
-  deleteOpenCodeSession,
-  readOpenCodeSessionUsage,
-} from "./opencode.ts";
+import { createOpenCodeImplementer, createOpenCodeReviewer, readOpenCodeSessionUsage } from "./opencode.ts";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -80,6 +75,8 @@ if (operatorSessionId !== undefined && operatorSessionId.trim() !== "") {
       outputTokens: snapshot.outputTokens,
       costUnits: snapshot.costUnits,
     });
+  } else {
+    log(`[operator] session usage export failed for ${operatorSessionId}; operator role omitted`);
   }
 }
 
@@ -90,7 +87,10 @@ const ports = createLocalPorts({
   ledgerPath: join(root, "ledger", "cycles.jsonl"),
   implementer: createOpenCodeImplementer({ model: implementerModel, log }),
   reviewer: createOpenCodeReviewer({ model: reviewerModel, log }),
-  bench: (repoPath) => benchVerdictForRepo(repoPath, baselinePath),
+  bench: (repoPath, candidate) =>
+    benchVerdictForRepo(repoPath, baselinePath, {
+      ...(candidate.baseSha !== undefined ? { baseSha: candidate.baseSha } : {}),
+    }),
   log,
 });
 
@@ -118,12 +118,7 @@ appendFileSync(
   }) + "\n",
 );
 
-// Scripted sessions are archived and short-lived: delete them once usage is recorded.
-for (const entry of record.usage) {
-  if (entry.role !== "implementer" && entry.role !== "reviewer") continue;
-  if (entry.sessionId === null || entry.sessionId === "") continue;
-  const deleted = await deleteOpenCodeSession(entry.sessionId);
-  log(`[cycle ${record.cycleId}] session ${entry.sessionId} (${entry.role}) ${deleted ? "deleted" : "delete failed"}`);
-}
+// Scripted sessions are deleted by the implementer/reviewer factories right after
+// their usage is captured (and by runOpenCode on failure/timeout).
 
 console.log(JSON.stringify(record, null, 2));
