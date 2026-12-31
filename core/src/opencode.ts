@@ -225,7 +225,6 @@ export function createOpenCodeImplementer(
     config.log?.(
       `[implementer ${config.model}] ${usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens + usage.outputTokens} tokens, cache hit ${(usage.cacheHitRate * 100).toFixed(0)}%, session ${result.sessionId ?? "?"}`,
     );
-    if (result.sessionId !== null) await deleteOpenCodeSession(result.sessionId);
     return { usage };
   };
 }
@@ -298,7 +297,6 @@ export function createOpenCodeReviewer(
     config.log?.(
       `[reviewer ${config.model}] ${usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens + usage.outputTokens} tokens, cache hit ${(usage.cacheHitRate * 100).toFixed(0)}%, session ${result.sessionId ?? "?"}`,
     );
-    if (result.sessionId !== null) await deleteOpenCodeSession(result.sessionId);
     const parsed = parseReviewVerdict(result.text);
     return {
       verdict: parsed.verdict,

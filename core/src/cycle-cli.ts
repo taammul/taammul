@@ -15,7 +15,12 @@ import { parseMode, type Mode } from "../../kernel/src/policy.ts";
 import { parseProtectedPaths } from "../../kernel/src/protected.ts";
 import { makeRoleUsage, type RoleUsage } from "../../kernel/src/usage.ts";
 import { createLocalPorts } from "./loop-ports.ts";
-import { createOpenCodeImplementer, createOpenCodeReviewer, readOpenCodeSessionUsage } from "./opencode.ts";
+import {
+  createOpenCodeImplementer,
+  createOpenCodeReviewer,
+  deleteOpenCodeSession,
+  readOpenCodeSessionUsage,
+} from "./opencode.ts";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -87,10 +92,12 @@ const ports = createLocalPorts({
   ledgerPath: join(root, "ledger", "cycles.jsonl"),
   implementer: createOpenCodeImplementer({ model: implementerModel, log }),
   reviewer: createOpenCodeReviewer({ model: reviewerModel, log }),
-  bench: (repoPath, candidate) =>
-    benchVerdictForRepo(repoPath, baselinePath, {
-      ...(candidate.baseSha !== undefined ? { baseSha: candidate.baseSha } : {}),
-    }),
+  bench: (repoPath, candidate) => {
+    if (candidate.baseSha === undefined || candidate.baseSha === "") {
+      return Promise.reject(new Error("candidate is missing trusted baseSha"));
+    }
+    return benchVerdictForRepo(repoPath, baselinePath, { baseSha: candidate.baseSha });
+  },
   log,
 });
 
@@ -118,7 +125,13 @@ appendFileSync(
   }) + "\n",
 );
 
-// Scripted sessions are deleted by the implementer/reviewer factories right after
-// their usage is captured (and by runOpenCode on failure/timeout).
+// Usage is safely in the ledger; now delete the scripted sessions. (Failures and
+// timeouts without a record are already cleaned up by runOpenCode.)
+for (const entry of record.usage) {
+  if (entry.role !== "implementer" && entry.role !== "reviewer") continue;
+  if (entry.sessionId === null || entry.sessionId === "") continue;
+  const deleted = await deleteOpenCodeSession(entry.sessionId);
+  log(`[cycle ${record.cycleId}] session ${entry.sessionId} (${entry.role}) ${deleted ? "deleted" : "delete failed"}`);
+}
 
 console.log(JSON.stringify(record, null, 2));

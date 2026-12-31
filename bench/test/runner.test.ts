@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { git } from "../../core/src/git.ts";
 import { compareScorecards } from "../src/compare.ts";
 import { instructionRevision } from "../src/revision.ts";
 import { runBench } from "../src/runner.ts";
@@ -77,7 +78,9 @@ test("instruction revision is deterministic and well-formed", () => {
 });
 
 test("benchVerdictForRepo compares a worktree against the baseline scorecard", async () => {
+  const baseSha = (await git(root, ["rev-parse", "HEAD~1"])).stdout.trim();
   const verdict = await benchVerdictForRepo(root, join(root, "ledger/scorecards/baseline.json"), {
+    baseSha,
     holdoutDir: join(root, "no-such-holdout-dir"),
   });
   assert.equal(verdict.contractOk, true);

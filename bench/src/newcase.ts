@@ -6,6 +6,7 @@
 // cannot hide code from review or fake the parent.
 
 import { execFile } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { cp, mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -140,10 +141,12 @@ export async function verifyNewCase(opts: VerifyNewCaseOptions): Promise<NewCase
     return { ok: false, detail: "no test or bench case file added or changed" };
   }
 
-  // git worktree needs non-existent target dirs; mkdtemp gives us a random safe base.
-  const base = await mkdtemp(join(tmpdir(), "taammul-newcase-"));
-  const parentDir = join(base, "parent");
-  const candidateDir = join(base, "candidate");
+  // Non-identifying random checkout paths in SEPARATE temp roots, so a candidate
+  // test cannot branch on directory names or reach the other checkout via "../".
+  const parentBase = await mkdtemp(join(tmpdir(), "taammul-nc-"));
+  const candidateBase = await mkdtemp(join(tmpdir(), "taammul-nc-"));
+  const parentDir = join(parentBase, randomBytes(8).toString("hex"));
+  const candidateDir = join(candidateBase, randomBytes(8).toString("hex"));
   let addedParent = false;
   let addedCandidate = false;
   try {
@@ -164,7 +167,18 @@ export async function verifyNewCase(opts: VerifyNewCaseOptions): Promise<NewCase
       await cp(join(worktreePath, file), destination);
     }
 
-    // Pass-after first: the same cases must pass on the candidate commit (in a neutral random checkout).
+    // Parent check runs FIRST, in its own random checkout: nothing the candidate-side
+    // run does later can influence it.
+    const parentRun = await runCases(parentDir, tests, benchCases, opts);
+    const parentFailures = [
+      ...parentRun.testFailures.map((file) => `test ${file}`),
+      ...(parentRun.benchFailed ? [`bench case(s) ${benchCases.join(", ")}`] : []),
+    ];
+    if (parentFailures.length === 0) {
+      return { ok: false, detail: "candidate cases also pass on the parent commit (no fail-before)" };
+    }
+
+    // Pass-after: the same cases must pass on the candidate commit in a neutral random checkout.
     const candidateRun = await runCases(candidateDir, tests, benchCases, opts);
     if (candidateRun.testFailures.length > 0 || candidateRun.benchFailed) {
       const failed = [
@@ -173,20 +187,12 @@ export async function verifyNewCase(opts: VerifyNewCaseOptions): Promise<NewCase
       ];
       return { ok: false, detail: `candidate cases do not pass on the candidate commit: ${failed.join("; ")}` };
     }
-
-    const parentRun = await runCases(parentDir, tests, benchCases, opts);
-    const parentFailures = [
-      ...parentRun.testFailures.map((file) => `test ${file}`),
-      ...(parentRun.benchFailed ? [`bench case(s) ${benchCases.join(", ")}`] : []),
-    ];
-    if (parentFailures.length > 0) {
-      return { ok: true, detail: `fail-before confirmed on parent: ${parentFailures.join("; ")}` };
-    }
-    return { ok: false, detail: "candidate cases also pass on the parent commit (no fail-before)" };
+    return { ok: true, detail: `fail-before confirmed on parent: ${parentFailures.join("; ")}` };
   } finally {
     if (addedParent) await run("git", ["worktree", "remove", "--force", parentDir], worktreePath, 30_000);
     if (addedCandidate) await run("git", ["worktree", "remove", "--force", candidateDir], worktreePath, 30_000);
     await run("git", ["worktree", "prune"], worktreePath, 30_000);
-    await rm(base, { recursive: true, force: true });
+    await rm(parentBase, { recursive: true, force: true });
+    await rm(candidateBase, { recursive: true, force: true });
   }
 }

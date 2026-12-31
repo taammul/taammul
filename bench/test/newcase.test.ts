@@ -145,6 +145,27 @@ test("verifyNewCase: the parent is anchored to baseSha, not candidate HEAD~1", a
   });
 });
 
+test("verifyNewCase: checkouts use non-identifying random names, so cwd-name branching cannot fake fail-before", async () => {
+  await withWorktree(async ({ wtPath, baseSha }) => {
+    await mkdir(join(wtPath, "core", "test"), { recursive: true });
+    await writeFile(
+      join(wtPath, "core", "test", "layout.test.ts"),
+      [
+        'import test from "node:test";',
+        'import { basename } from "node:path";',
+        'test("would only fail in a checkout named parent", () => {',
+        '  if (basename(process.cwd()) === "parent") throw new Error("fake fail-before");',
+        '});',
+        "",
+      ].join("\n"),
+    );
+    await commitAll(wtPath, "layout probe test");
+    const result = await verifyNewCase({ worktreePath: wtPath, mainRoot: MAIN_ROOT, baseSha });
+    assert.equal(result.ok, false, result.detail);
+    assert.match(result.detail, /also pass on the parent commit/);
+  });
+});
+
 test("verifyNewCase cleans up its temporary checkouts", async () => {
   const fx = await repoFixture();
   try {
