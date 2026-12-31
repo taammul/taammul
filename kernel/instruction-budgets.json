@@ -1,0 +1,8 @@
+{
+  "totalTokens": 1600,
+  "perFile": {
+    "PROCESS.md": 1400,
+    "playbooks/lessons.md": 220
+  },
+  "waivers": []
+}

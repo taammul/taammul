@@ -1,0 +1,6 @@
+{"ts":"2026-12-31T03:39:04.031Z","cycleId":"first-real-cycle","outcome":"escalated","signals":["reasons: reviewer family matches implementer (K5.1)","reviewer findings: 4"],"suggestions":["turn the recurring reviewer finding into a test or checklist item before adding prompt text (test > rule > skill > prompt)"]}
+{"ts":"2026-12-31T03:40:42.882Z","cycleId":"real-cycle-002","outcome":"rejected","signals":["reasons: missing fail-before/pass-after case"],"suggestions":["include a fail-before/pass-after test in the change"]}
+{"ts":"2026-12-31T03:46:10.052Z","cycleId":"real-cycle-003","outcome":"escalated","signals":["reasons: sensitive change requires human; sensitive:test:core/test/stats.test.ts"],"suggestions":[]}
+{"ts":"2026-12-31T03:47:31.080Z","cycleId":"real-cycle-004","outcome":"escalated","signals":["reasons: holdout not run"],"suggestions":[]}
+{"ts":"2026-12-31T09:23:49.519Z","cycleId":"gated-cycle-001","outcome":"error","signals":["reasons: merge error: PR #2 not mergeable: verify concluded failure"],"suggestions":["check the required CI check on the trusted base before blaming the candidate (see PB-02)"]}
+{"ts":"2026-12-31T09:28:33.794Z","cycleId":"gated-cycle-002","outcome":"merged","signals":["high tool count: 21"],"suggestions":["inspect the tool trajectory; consider tighter playbook guidance"]}
