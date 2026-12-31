@@ -3,7 +3,7 @@
 // Tasks use the external-calibration format; the instruction bundle is injected
 // as AGENTS.md into the task repo, which both the Taammul brain and OpenCode read.
 
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   runExternalTask,
@@ -92,4 +92,22 @@ export function stripRuleFromInstructions(instructions: string, ruleId: string):
     "g",
   );
   return instructions.replace(pattern, "$1").replace(/\n{3,}/g, "\n\n").replace(/^\n+/, "").trimEnd() + "\n";
+}
+
+function walkMarkdown(root: string, dir: string, base = dir): string[] {
+  const abs = join(root, dir);
+  if (!existsSync(abs)) return [];
+  const out: string[] = [];
+  for (const entry of readdirSync(abs, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    const rel = `${base}/${entry.name}`;
+    if (entry.isDirectory()) out.push(...walkMarkdown(root, join(dir, entry.name), rel));
+    else if (entry.name.endsWith(".md")) out.push(rel);
+  }
+  return out;
+}
+
+// Default developer instruction bundle: PROCESS.md + playbooks markdown files.
+export function loadDefaultInstructions(root: string): string {
+  const files = ["PROCESS.md", ...walkMarkdown(root, "playbooks")];
+  return files.map((rel) => readFileSync(join(root, rel), "utf8").trim()).join("\n\n") + "\n";
 }
