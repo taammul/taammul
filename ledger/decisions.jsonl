@@ -1,0 +1,1 @@
+{"ts": "2026-12-31T06:40:55.000Z", "cycleId": "real-cycle-004", "decision": "merged", "decidedBy": "owner (delegated via opencode operator)", "branch": "taammul/cycle-real-cycle-004", "commit": "747de65", "notes": "escalated before holdout wiring; re-verified green in worktree (156 tests) before merge"}
