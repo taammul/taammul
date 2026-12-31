@@ -71,7 +71,13 @@ test("plain text response completes and settles usage", async () => {
     systemPrompt: "you are taammul",
   });
   const result = await agent.runTurn("hello", { turnId: "t1", signal: freshSignal() });
-  assert.deepEqual(result, { turnId: "t1", reason: "completed", text: "hi back", steps: 1 });
+  assert.deepEqual(result, {
+    turnId: "t1",
+    reason: "completed",
+    text: "hi back",
+    steps: 1,
+    usage: { inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0, toolCalls: 0 },
+  });
   assert.equal(provider.calls.length, 1);
   assert.deepEqual(
     provider.calls[0]?.messages.map((m) => m.role),
@@ -99,7 +105,13 @@ test("tool call: validate → authorize → consume → execute → result fed b
     ],
   });
   const result = await agent.runTurn("go", { turnId: "t1", signal: freshSignal() });
-  assert.deepEqual(result, { turnId: "t1", reason: "completed", text: "done", steps: 2 });
+  assert.deepEqual(result, {
+    turnId: "t1",
+    reason: "completed",
+    text: "done",
+    steps: 2,
+    usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, toolCalls: 1 },
+  });
   assert.equal(executed, 1);
   assert.equal(seenCtx?.turnId, "t1");
   assert.equal(seenCtx?.callId, "c1");

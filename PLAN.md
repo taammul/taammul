@@ -44,7 +44,9 @@ Baseline = all boxes checked and CONSTITUTION §4 criteria (1)–(7) satisfied.
 ## Phase 2 — Process loop
 
 - [x] External calibration arm A (OpenCode baseline): 3 micro tasks with hidden acceptance tests;
-      runner `pnpm external`; baseline report in `ledger/external/` (3/3, 76.2% cache hit, 9 tool calls, 28s)
+      runner `pnpm external --arm opencode`; report in `ledger/external/` (3/3, 76.2% cache hit, 9 tool calls, 28.0s, ~79.8k prompt tokens)
+- [x] External calibration arm B (Taammul brain via CLI): live provider (stateless OpenCode gateway),
+      coding tools, `taammul run` CLI (repo taammul/taammul-cli); report (3/3, 61.3% cache hit, 9 tool calls, 22.3s, ~12.9k prompt tokens)
 - [ ] Telemetry → retro step at cycle end; candidate process changes as PRs
 - [ ] `devbench/` seeded from real development history
 - [ ] Instruction linter live (budget, duplicates, conflict, provenance, ablation)

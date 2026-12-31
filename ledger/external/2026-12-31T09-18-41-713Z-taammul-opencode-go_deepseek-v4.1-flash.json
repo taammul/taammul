@@ -1,0 +1,59 @@
+{
+  "ts": "2026-12-31T09:18:41.713Z",
+  "agent": "taammul:cli",
+  "model": "opencode-go/deepseek-v4.1-flash",
+  "tasks": [
+    {
+      "taskId": "add-mean-helper",
+      "agentId": "taammul:cli",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "passed": true,
+      "detail": "acceptance tests passed",
+      "durationMs": 3808,
+      "inputTokens": 1162,
+      "outputTokens": 145,
+      "cacheReadTokens": 768,
+      "cacheWriteTokens": 0,
+      "cacheHitRate": 0.39792746113989635,
+      "toolCalls": 1
+    },
+    {
+      "taskId": "fix-fizzbuzz-bug",
+      "agentId": "taammul:cli",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "passed": true,
+      "detail": "acceptance tests passed",
+      "durationMs": 5908,
+      "inputTokens": 1345,
+      "outputTokens": 166,
+      "cacheReadTokens": 1792,
+      "cacheWriteTokens": 0,
+      "cacheHitRate": 0.571246413771119,
+      "toolCalls": 2
+    },
+    {
+      "taskId": "parse-config",
+      "agentId": "taammul:cli",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "passed": true,
+      "detail": "acceptance tests passed",
+      "durationMs": 12555,
+      "inputTokens": 2506,
+      "outputTokens": 354,
+      "cacheReadTokens": 5376,
+      "cacheWriteTokens": 0,
+      "cacheHitRate": 0.6820603907637656,
+      "toolCalls": 6
+    }
+  ],
+  "passed": 3,
+  "total": 3,
+  "passRate": 1,
+  "inputTokens": 5013,
+  "outputTokens": 665,
+  "cacheReadTokens": 7936,
+  "cacheWriteTokens": 0,
+  "cacheHitRate": 0.6128658583674415,
+  "toolCalls": 9,
+  "durationMs": 22271
+}

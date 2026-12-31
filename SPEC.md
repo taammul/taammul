@@ -35,6 +35,7 @@ Interface → brain messages carry `id`; brain replies/events MAY carry `replyTo
 | `turn.delta` | B→I | `turnId`, `text` | Streamed output increment |
 | `permission.request` | B→I | `requestId`, `turnId`, `tool`, `risk`, `summary`, `options` | Consent requested |
 | `permission.cancel` | B→I | `requestId`, `turnId`, `reason: "cancelled" \| "timeout" \| "turn_ended"` | Consent withdrawn; the interface must dismiss the card and the pending action is denied |
+| `usage` | B→I | `turnId`, `inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheWriteTokens`, `toolCalls` | Model/tool usage for the turn; emitted before `turn.completed` |
 | `turn.completed` | B→I | `turnId`, `reason: "completed" \| "cancelled" \| "error"` | Turn ended |
 | `error` | B→I | `code`, `message`, `fatal?` | Protocol or runtime error |
 
@@ -188,9 +189,11 @@ Post-merge: run bench on `main`; regression beyond noise ⇒ auto-revert + ledge
 `bench/external/v1/tasks/` holds shared micro tasks (repo fixture + `task.md` + hidden acceptance tests
 under `acceptance/`) run in a throwaway git repo through an `AgentUnderTest`. Arm A is the OpenCode CLI
 (`opencode:build`, same model snapshot) — the implementer our cycles delegate to; arm B will be the
-Taammul brain once it has a live provider. `pnpm external --model <id>` reports pass rate, input/output/
-cache tokens, cache hit rate, tool calls, and duration, and writes `ledger/external/`. Calibration only:
-not used for auto-merge and not part of the baseline ratchet.
+Taammul brain driven through the `taammul` CLI (`pnpm external --arm taammul --model <id>`; the brain's
+live provider calls the local OpenCode server's stateless `/api/session/{id}/generate` with our own
+transcript + JSON tool protocol, not OpenCode's agent loop). Reports pass rate, input/output/cache
+tokens, cache hit rate, tool calls, and duration to `ledger/external/`. Calibration only: not used for
+auto-merge and not part of the baseline ratchet.
 
 ## 6. Process loop and instruction hygiene
 

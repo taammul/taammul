@@ -135,7 +135,7 @@ test("a plain turn emits busy → started → delta → completed → idle in or
   await until(() => isIdle(events.at(-1)), "final idle");
 
   const turnEvents = events.slice(before);
-  assert.deepEqual(types(turnEvents), ["state", "turn.started", "turn.delta", "turn.completed", "state"]);
+  assert.deepEqual(types(turnEvents), ["state", "turn.started", "turn.delta", "usage", "turn.completed", "state"]);
   assert.equal(turnEvents[0]?.type === "state" && turnEvents[0].value, "busy");
   const started = turnEvents[1];
   assert.ok(started && started.type === "turn.started");
@@ -143,7 +143,11 @@ test("a plain turn emits busy → started → delta → completed → idle in or
   assert.ok(delta && delta.type === "turn.delta");
   assert.equal(delta.text, "hello there");
   assert.equal(delta.turnId, started.turnId);
-  const completed = turnEvents[3];
+  const usage = turnEvents[3];
+  assert.ok(usage && usage.type === "usage");
+  assert.equal(usage.turnId, started.turnId);
+  assert.equal(usage.toolCalls, 0);
+  const completed = turnEvents[4];
   assert.ok(completed && completed.type === "turn.completed");
   assert.equal(completed.turnId, started.turnId);
   assert.equal(completed.reason, "completed");

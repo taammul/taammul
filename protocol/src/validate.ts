@@ -41,6 +41,7 @@ const OUTBOUND_TYPES = new Set([
   "turn.delta",
   "permission.request",
   "permission.cancel",
+  "usage",
   "turn.completed",
   "error",
 ]);
@@ -75,6 +76,14 @@ function str(obj: Obj, key: string, where: string, max: number, min = 1): string
 function optionalStr(obj: Obj, key: string, where: string, max: number): string | undefined {
   if (obj[key] === undefined) return undefined;
   return str(obj, key, where, max);
+}
+
+function nonNegInt(obj: Obj, key: string, where: string): number {
+  const value = obj[key];
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || !Number.isInteger(value)) {
+    fail("invalid_message", `${where}.${key}: must be a non-negative integer`);
+  }
+  return value;
 }
 
 function oneOf<T extends string>(
@@ -232,6 +241,14 @@ export function validateOutbound(raw: unknown): OutboundMessage {
       str(obj, "requestId", type, 128);
       str(obj, "turnId", type, 128);
       oneOf(obj, "reason", type, CANCEL_REASONS);
+      break;
+    }
+    case "usage": {
+      checkKeys(obj, [...base, "turnId", "inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "toolCalls"], type);
+      str(obj, "turnId", type, 128);
+      for (const key of ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "toolCalls"]) {
+        nonNegInt(obj, key, type);
+      }
       break;
     }
     case "turn.completed": {

@@ -16,6 +16,7 @@ import {
 } from "../../core/src/opencode.ts";
 import { git } from "../../core/src/git.ts";
 import { cacheHitRate } from "../../kernel/src/usage.ts";
+import { homedir } from "node:os";
 
 const execFileAsync = promisify(execFile);
 
@@ -81,6 +82,95 @@ export function openCodeAgent(opts: {
         await deleteOpenCodeSession(result.sessionId);
       }
       return { text: result.text, usage: result.usage, sessionId: result.sessionId, toolCalls };
+    },
+  };
+}
+
+/** Taammul brain as the agent under test (arm B), driven through the taammul CLI. */
+export function taammulCliAgent(opts: {
+  model: string;
+  cliDir?: string;
+  brainDir?: string;
+  timeoutMs?: number;
+}): AgentUnderTest {
+  const cliDir = opts.cliDir ?? process.env["TAAMMUL_CLI_DIR"] ?? join(homedir(), "Code", "taammul-cli");
+  const brainDir = opts.brainDir ?? process.env["TAAMMUL_BRAIN_DIR"] ?? join(homedir(), "Code", "taammul");
+  const timeoutMs = opts.timeoutMs ?? 180_000;
+  return {
+    id: "taammul:cli",
+    model: opts.model,
+    async run(input: AgentRunInput): Promise<AgentRunOutput> {
+      const args = [
+        "--import",
+        "tsx",
+        join(cliDir, "src", "cli.ts"),
+        "run",
+        "--cwd",
+        input.cwd,
+        "--model",
+        opts.model,
+        "--auto",
+        "--json",
+        "--brain-dir",
+        brainDir,
+        "--timeout",
+        String(Math.max(5_000, timeoutMs - 2_000)),
+        input.prompt,
+      ];
+      let stdout = "";
+      let stderr = "";
+      try {
+        const result = await execFileAsync(process.execPath, args, {
+          cwd: cliDir,
+          env: { ...process.env, PWD: cliDir },
+          timeout: timeoutMs,
+          killSignal: "SIGKILL",
+          maxBuffer: 64 * 1024 * 1024,
+        });
+        stdout = String(result.stdout);
+        stderr = String(result.stderr);
+      } catch (err) {
+        const e = err as { stdout?: string | Buffer; stderr?: string | Buffer; killed?: boolean; message?: string };
+        stdout = String(e.stdout ?? "");
+        stderr = String(e.stderr ?? "");
+        if (e.killed === true) throw new Error(`taammul CLI timed out after ${timeoutMs}ms`);
+        if (stdout.trim() === "") throw new Error(`taammul CLI failed: ${(stderr || e.message || "unknown").slice(-500)}`);
+      }
+      let text = "";
+      let usage: OpenCodeUsage = {
+        inputTokens: 0,
+        cacheReadTokens: 0,
+        cacheWriteTokens: 0,
+        outputTokens: 0,
+        costUnits: 0,
+      };
+      let toolCalls = 0;
+      let completed: string | null = null;
+      for (const line of stdout.split("\n")) {
+        if (line.trim() === "") continue;
+        let event: Record<string, unknown>;
+        try {
+          event = JSON.parse(line) as Record<string, unknown>;
+        } catch {
+          continue;
+        }
+        if (event["type"] === "turn.delta") text += String(event["text"] ?? "");
+        if (event["type"] === "usage") {
+          usage = {
+            inputTokens: Number(event["inputTokens"]) || 0,
+            cacheReadTokens: Number(event["cacheReadTokens"]) || 0,
+            cacheWriteTokens: Number(event["cacheWriteTokens"]) || 0,
+            outputTokens: Number(event["outputTokens"]) || 0,
+            costUnits: 0,
+          };
+          toolCalls = Number(event["toolCalls"]) || 0;
+        }
+        if (event["type"] === "turn.completed") completed = String(event["reason"] ?? "");
+      }
+      if (completed !== "completed") {
+        throw new Error(`taammul CLI turn ended with ${String(completed)}: ${stderr.trim().slice(-300)}`);
+      }
+      return { text, usage, sessionId: null, toolCalls };
     },
   };
 }

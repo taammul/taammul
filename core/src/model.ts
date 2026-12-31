@@ -25,8 +25,11 @@ export interface ModelRequest {
 }
 
 export interface ModelUsage {
+  /** non-cached prompt tokens */
   inputTokens: number;
   outputTokens: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
 }
 
 export interface ModelResponse {

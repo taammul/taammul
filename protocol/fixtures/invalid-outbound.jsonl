@@ -25,3 +25,5 @@
 {"why":"error missing message","message":{"v":0,"type":"error","code":"budget_exhausted"}}
 {"why":"permission.cancel bad reason","message":{"v":0,"type":"permission.cancel","requestId":"p1","turnId":"t1","reason":"done"}}
 {"why":"permission.cancel missing turnId","message":{"v":0,"type":"permission.cancel","requestId":"p1","reason":"timeout"}}
+{"why":"usage negative tokens","message":{"v":0,"type":"usage","turnId":"t1","inputTokens":-1,"outputTokens":0,"cacheReadTokens":0,"cacheWriteTokens":0,"toolCalls":0}}
+{"why":"usage missing toolCalls","message":{"v":0,"type":"usage","turnId":"t1","inputTokens":1,"outputTokens":0,"cacheReadTokens":0,"cacheWriteTokens":0}}

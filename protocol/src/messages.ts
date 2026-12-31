@@ -92,6 +92,16 @@ export interface PermissionCancelMessage extends Envelope {
   reason: PermissionCancelReason;
 }
 
+export interface UsageMessage extends Envelope {
+  type: "usage";
+  turnId: string;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  toolCalls: number;
+}
+
 export interface TurnCompletedMessage extends Envelope {
   type: "turn.completed";
   turnId: string;
@@ -112,6 +122,7 @@ export type OutboundMessage =
   | TurnDeltaMessage
   | PermissionRequestMessage
   | PermissionCancelMessage
+  | UsageMessage
   | TurnCompletedMessage
   | ErrorMessage;
 

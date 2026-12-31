@@ -19,11 +19,20 @@ export interface AgentOptions {
 
 export type TurnReason = "completed" | "cancelled" | "error";
 
+export interface TurnUsage {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  toolCalls: number;
+}
+
 export interface TurnResult {
   turnId: string;
   reason: TurnReason;
   text: string;
   steps: number;
+  usage: TurnUsage;
   error?: string;
 }
 
@@ -36,11 +45,12 @@ function makeResult(
   reason: TurnReason,
   text: string,
   steps: number,
+  usage: TurnUsage,
   error?: string,
 ): TurnResult {
   return error === undefined
-    ? { turnId, reason, text, steps }
-    : { turnId, reason, text, steps, error };
+    ? { turnId, reason, text, steps, usage }
+    : { turnId, reason, text, steps, usage, error };
 }
 
 export class Agent {
@@ -72,12 +82,19 @@ export class Agent {
 
     let text = "";
     let steps = 0;
+    const usage: TurnUsage = {
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      toolCalls: 0,
+    };
     this.#budget.startTurn();
     try {
       for (;;) {
-        if (signal.aborted) return makeResult(turnId, "cancelled", text, steps);
+        if (signal.aborted) return makeResult(turnId, "cancelled", text, steps, usage);
         if (steps >= this.#maxSteps) {
-          return makeResult(turnId, "error", text, steps, "max_steps_exceeded");
+          return makeResult(turnId, "error", text, steps, usage, "max_steps_exceeded");
         }
 
         let reservation: Reservation;
@@ -89,6 +106,7 @@ export class Agent {
             "error",
             text,
             steps,
+            usage,
             err instanceof BudgetError ? "budget_exhausted" : errorMessage(err),
           );
         }
@@ -103,34 +121,49 @@ export class Agent {
           });
         } catch (err) {
           reservation.settle(0);
-          if (signal.aborted) return makeResult(turnId, "cancelled", text, steps);
-          return makeResult(turnId, "error", text, steps, errorMessage(err));
+          if (signal.aborted) return makeResult(turnId, "cancelled", text, steps, usage);
+          return makeResult(turnId, "error", text, steps, usage, errorMessage(err));
         }
-        const usage = response.usage;
-        reservation.settle(usage ? usage.inputTokens + usage.outputTokens : this.#estimate);
-        if (signal.aborted) return makeResult(turnId, "cancelled", text, steps);
+        const reported = response.usage;
+        if (reported !== undefined) {
+          usage.inputTokens += reported.inputTokens;
+          usage.outputTokens += reported.outputTokens;
+          usage.cacheReadTokens += reported.cacheReadTokens ?? 0;
+          usage.cacheWriteTokens += reported.cacheWriteTokens ?? 0;
+        }
+        reservation.settle(
+          reported !== undefined
+            ? reported.inputTokens +
+                (reported.cacheReadTokens ?? 0) +
+                (reported.cacheWriteTokens ?? 0) +
+                reported.outputTokens
+            : this.#estimate,
+        );
+        if (signal.aborted) return makeResult(turnId, "cancelled", text, steps, usage);
 
         const calls = response.toolCalls ?? [];
         if (calls.length === 0) {
           text = response.text ?? "";
-          return makeResult(turnId, "completed", text, steps);
+          return makeResult(turnId, "completed", text, steps, usage);
         }
 
         messages.push({ role: "assistant", content: response.text ?? "", toolCalls: calls });
         for (const call of calls) {
-          if (signal.aborted) return makeResult(turnId, "cancelled", text, steps);
+          if (signal.aborted) return makeResult(turnId, "cancelled", text, steps, usage);
+          usage.toolCalls += 1;
           let content: string;
           try {
             content = await this.#runTool(turnId, call, signal);
           } catch (err) {
             if (signal.aborted || (err instanceof GateError && err.code === "aborted")) {
-              return makeResult(turnId, "cancelled", text, steps);
+              return makeResult(turnId, "cancelled", text, steps, usage);
             }
             return makeResult(
               turnId,
               "error",
               text,
               steps,
+              usage,
               err instanceof BudgetError ? "budget_exhausted" : errorMessage(err),
             );
           }

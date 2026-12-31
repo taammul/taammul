@@ -168,6 +168,7 @@ export function attachBrain(channel: BrainChannel, opts: BrainOptions): BrainCon
         reason: "error",
         text: "",
         steps: 0,
+        usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, toolCalls: 0 },
         error: err instanceof Error ? err.message : String(err),
       };
     }
@@ -188,6 +189,16 @@ export function attachBrain(channel: BrainChannel, opts: BrainOptions): BrainCon
         fatal: false,
       });
     }
+    send({
+      v: 0,
+      type: "usage",
+      turnId,
+      inputTokens: result.usage.inputTokens,
+      outputTokens: result.usage.outputTokens,
+      cacheReadTokens: result.usage.cacheReadTokens,
+      cacheWriteTokens: result.usage.cacheWriteTokens,
+      toolCalls: result.usage.toolCalls,
+    });
     send({ v: 0, type: "turn.completed", turnId, reason: result.reason });
 
     gate.revokeTurn(turnId);

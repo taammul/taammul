@@ -5,7 +5,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { openCodeAgent, runExternalSuite } from "./external.ts";
+import { openCodeAgent, runExternalSuite, taammulCliAgent } from "./external.ts";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const args = process.argv.slice(2);
@@ -16,11 +16,22 @@ const valueOf = (flag: string): string | undefined => {
 };
 
 const model = valueOf("--model") ?? process.env["TAAMMUL_EXTERNAL_MODEL"] ?? "opencode-go/deepseek-v4.1-flash";
+const arm = valueOf("--arm") ?? "opencode";
 const agentName = valueOf("--agent") ?? "build";
 const tasksDir = valueOf("--tasks-dir") ?? join(root, "bench", "external", "v1", "tasks");
 
 async function main(): Promise<void> {
-  const agent = openCodeAgent({ model, agent: agentName });
+  const cliDir = valueOf("--cli-dir");
+  const brainDir = valueOf("--brain-dir");
+  const agent =
+    arm === "taammul"
+      ? taammulCliAgent({
+          model,
+          ...(cliDir !== undefined ? { cliDir } : {}),
+          ...(brainDir !== undefined ? { brainDir } : {}),
+        })
+      : openCodeAgent({ model, agent: agentName });
+  const label = arm === "taammul" ? "taammul" : agentName;
   const summary = await runExternalSuite(tasksDir, agent, { log: (line) => console.error(line) });
   const report = {
     ts: new Date().toISOString(),
@@ -43,7 +54,7 @@ async function main(): Promise<void> {
     mkdirSync(dir, { recursive: true });
     const stamp = report.ts.replace(/[:.]/g, "-");
     const safeModel = model.replace(/[^a-zA-Z0-9._-]+/g, "_");
-    const file = join(dir, `${stamp}-${agentName}-${safeModel}.json`);
+    const file = join(dir, `${stamp}-${label}-${safeModel}.json`);
     writeFileSync(file, JSON.stringify(report, null, 2) + "\n");
     console.error(`report: ${file}`);
   }
