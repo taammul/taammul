@@ -47,6 +47,10 @@ interface HarnessOverrides {
   review?: ReviewVerdict;
   mode?: Mode;
   implementError?: Error;
+  verifyError?: Error;
+  benchError?: Error;
+  reviewError?: Error;
+  mergeError?: Error;
   budget?: BudgetGovernor;
 }
 
@@ -64,18 +68,22 @@ function harness(over: HarnessOverrides = {}) {
     },
     async verify() {
       calls.push("verify");
+      if (over.verifyError) throw over.verifyError;
       return over.verify ?? { ok: true };
     },
     async bench() {
       calls.push("bench");
+      if (over.benchError) throw over.benchError;
       return over.bench ?? goodBench;
     },
     async review() {
       calls.push("review");
+      if (over.reviewError) throw over.reviewError;
       return over.review ?? goodReview;
     },
     async merge(c, decision) {
       calls.push("merge");
+      if (over.mergeError) throw over.mergeError;
       merged.push({ candidate: c, decision });
     },
     async halt(_spec, c, outcome, reasons) {
@@ -244,4 +252,31 @@ test("budget cycles are opened and closed; daily cap stops the next cycle", asyn
   assert.equal(budget.cyclesToday, 1);
   // the cycle was closed in finally, so the same budget can be reused until the day cap
   await assert.rejects(runCycle(h.cycleSpec, h.ports, h.opts), (err: unknown) => err instanceof BudgetError);
+});
+
+test("port failures at verify, bench, review, or merge become error records", async () => {
+  const verify = harness({ verifyError: new Error("spawn failed") });
+  const r1 = await runCycle(verify.cycleSpec, verify.ports, verify.opts);
+  assert.equal(r1.outcome, "error");
+  assert.deepEqual(r1.reasons, ["verify error: spawn failed"]);
+  assert.deepEqual(verify.calls, ["implement", "verify", "halt:error"]);
+
+  const bench = harness({ benchError: new Error("bench crashed") });
+  const r2 = await runCycle(bench.cycleSpec, bench.ports, bench.opts);
+  assert.equal(r2.outcome, "error");
+  assert.deepEqual(r2.reasons, ["bench error: bench crashed"]);
+  assert.deepEqual(bench.calls, ["implement", "verify", "bench", "halt:error"]);
+
+  const review = harness({ reviewError: new Error("provider down") });
+  const r3 = await runCycle(review.cycleSpec, review.ports, review.opts);
+  assert.equal(r3.outcome, "error");
+  assert.deepEqual(r3.reasons, ["review error: provider down"]);
+  assert.deepEqual(review.calls, ["implement", "verify", "bench", "review", "halt:error"]);
+
+  const merge = harness({ mergeError: new Error("conflict") });
+  const r4 = await runCycle(merge.cycleSpec, merge.ports, merge.opts);
+  assert.equal(r4.outcome, "error");
+  assert.deepEqual(r4.reasons, ["merge error: conflict"]);
+  assert.deepEqual(merge.calls, ["implement", "verify", "bench", "review", "merge", "halt:error"]);
+  assert.deepEqual(merge.records.map((r) => r.outcome), ["error"]);
 });

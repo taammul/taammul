@@ -1,0 +1,232 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { access, readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import type { BenchVerdict, CycleSpec } from "../../kernel/src/loop.ts";
+import { runCycle } from "../../kernel/src/loop.ts";
+import { git } from "../src/git.ts";
+import { createLocalPorts, runCommand } from "../src/loop-ports.ts";
+import { repoFixture } from "./helpers/repo.ts";
+
+const spec: CycleSpec = { id: "c1", kind: "feature", title: "add feature", source: "agent" };
+const patterns = ["kernel/**", "bench/**", "ledger/**"];
+
+const goodBench: BenchVerdict = {
+  contractOk: true,
+  deterministicOk: true,
+  manipulationOk: true,
+  liveRegression: false,
+  perfRegression: false,
+  holdoutOk: true,
+};
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    await access(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+test("merged cycle: real worktree, commit, merge to main, ledger line, cleanup", async () => {
+  const fx = await repoFixture();
+  try {
+    const ledgerPath = join(fx.root, "ledger", "cycles.jsonl");
+    const ports = createLocalPorts({
+      repoRoot: fx.repo,
+      worktreesDir: fx.worktreesDir,
+      ledgerPath,
+      implementer: async (wtPath, s) => {
+        await writeFile(join(wtPath, "feature.txt"), `feature ${s.id}\n`);
+        return { implementerFamily: "deepseek", newCaseOk: true, telemetry: true };
+      },
+      verify: async () => ({ ok: true, output: "ok" }),
+      bench: async () => goodBench,
+      reviewer: async () => ({ verdict: "ship", reviewerFamily: "kimi" }),
+    });
+
+    const record = await runCycle(spec, ports, { mode: "gated", protectedPatterns: patterns });
+    assert.equal(record.outcome, "merged");
+    assert.deepEqual(record.files, ["feature.txt"]);
+
+    assert.equal(await readFile(join(fx.repo, "feature.txt"), "utf8"), "feature c1\n");
+    const lines = (await readFile(ledgerPath, "utf8")).trim().split("\n").map((l) => JSON.parse(l));
+    assert.equal(lines.length, 1);
+    assert.equal(lines[0].outcome, "merged");
+    assert.deepEqual(lines[0].files, ["feature.txt"]);
+
+    assert.equal(await exists(join(fx.worktreesDir, "c1")), false, "worktree removed after merge");
+    assert.equal((await git(fx.repo, ["branch", "--list", "taammul/cycle-*"])).stdout.trim(), "");
+    // merge produced a merge commit on main
+    const log = (await git(fx.repo, ["log", "--oneline", "-3"])).stdout;
+    assert.match(log, /merge cycle c1/);
+  } finally {
+    await fx.cleanup();
+  }
+});
+
+test("verify failure rejects: main untouched, worktree and branch cleaned up", async () => {
+  const fx = await repoFixture();
+  try {
+    const ledgerPath = join(fx.root, "ledger", "cycles.jsonl");
+    const ports = createLocalPorts({
+      repoRoot: fx.repo,
+      worktreesDir: fx.worktreesDir,
+      ledgerPath,
+      implementer: async (wtPath) => {
+        await writeFile(join(wtPath, "feature.txt"), "nope\n");
+        return { implementerFamily: "deepseek", newCaseOk: true, telemetry: true };
+      },
+      verify: async () => ({ ok: false, output: "tests failed: boom" }),
+      bench: async () => goodBench,
+      reviewer: async () => ({ verdict: "ship", reviewerFamily: "kimi" }),
+    });
+
+    const record = await runCycle(spec, ports, { mode: "gated", protectedPatterns: patterns });
+    assert.equal(record.outcome, "rejected");
+    assert.match(record.reasons[0] ?? "", /verify failed/);
+
+    assert.equal(await exists(join(fx.repo, "feature.txt")), false);
+    assert.equal(await exists(join(fx.worktreesDir, "c1")), false);
+    assert.equal((await git(fx.repo, ["branch", "--list", "taammul/cycle-*"])).stdout.trim(), "");
+    const lines = (await readFile(ledgerPath, "utf8")).trim().split("\n");
+    assert.equal(lines.length, 1);
+    assert.equal(JSON.parse(lines[0] ?? "{}").outcome, "rejected");
+  } finally {
+    await fx.cleanup();
+  }
+});
+
+test("escalation keeps the worktree for human review; main is untouched", async () => {
+  const fx = await repoFixture();
+  try {
+    const ledgerPath = join(fx.root, "ledger", "cycles.jsonl");
+    const ports = createLocalPorts({
+      repoRoot: fx.repo,
+      worktreesDir: fx.worktreesDir,
+      ledgerPath,
+      implementer: async (wtPath) => {
+        await writeFile(join(wtPath, "feature.txt"), "pending\n");
+        return { implementerFamily: "deepseek", newCaseOk: true, telemetry: true };
+      },
+      verify: async () => ({ ok: true, output: "ok" }),
+      bench: async () => ({ ...goodBench, holdoutOk: null }),
+      reviewer: async () => ({ verdict: "ship", reviewerFamily: "kimi" }),
+    });
+
+    const record = await runCycle(spec, ports, { mode: "gated", protectedPatterns: patterns });
+    assert.equal(record.outcome, "escalated");
+    assert.deepEqual(record.reasons, ["holdout not run"]);
+    assert.equal(await exists(join(fx.repo, "feature.txt")), false, "main untouched");
+    assert.equal(await exists(join(fx.worktreesDir, "c1", "feature.txt")), true, "worktree kept");
+    assert.match((await git(fx.repo, ["branch", "--list", "taammul/cycle-*"])).stdout, /taammul\/cycle-c1/);
+    const stored = JSON.parse((await readFile(ledgerPath, "utf8")).trim());
+    assert.equal(stored.outcome, "escalated");
+  } finally {
+    await fx.cleanup();
+  }
+});
+
+test("gated protected paths escalate from a real diff", async () => {
+  const fx = await repoFixture();
+  try {
+    const ports = createLocalPorts({
+      repoRoot: fx.repo,
+      worktreesDir: fx.worktreesDir,
+      ledgerPath: join(fx.root, "ledger", "cycles.jsonl"),
+      implementer: async (wtPath) => {
+        await writeFile(join(wtPath, "bench.txt"), "kernel change\n");
+        return { implementerFamily: "deepseek", newCaseOk: true, telemetry: true };
+      },
+      verify: async () => ({ ok: true, output: "ok" }),
+      bench: async () => goodBench,
+      reviewer: async () => ({ verdict: "ship", reviewerFamily: "kimi" }),
+    });
+
+    const record = await runCycle(spec, ports, { mode: "gated", protectedPatterns: ["bench.txt", "kernel/**"] });
+    assert.equal(record.outcome, "escalated");
+    assert.ok(record.reasons.includes("path:bench.txt"));
+    assert.equal(await exists(join(fx.repo, "bench.txt")), false);
+    assert.equal(await exists(join(fx.worktreesDir, "c1")), true, "kept for human review");
+  } finally {
+    await fx.cleanup();
+  }
+});
+
+test("implementer that makes no changes errors cleanly", async () => {
+  const fx = await repoFixture();
+  try {
+    const ledgerPath = join(fx.root, "ledger", "cycles.jsonl");
+    const ports = createLocalPorts({
+      repoRoot: fx.repo,
+      worktreesDir: fx.worktreesDir,
+      ledgerPath,
+      implementer: async () => ({ implementerFamily: "deepseek", newCaseOk: true, telemetry: true }),
+      verify: async () => ({ ok: true, output: "ok" }),
+      bench: async () => goodBench,
+      reviewer: async () => ({ verdict: "ship", reviewerFamily: "kimi" }),
+    });
+
+    const record = await runCycle(spec, ports, { mode: "gated", protectedPatterns: patterns });
+    assert.equal(record.outcome, "error");
+    assert.match(record.reasons[0] ?? "", /no changes/);
+    assert.equal(await exists(join(fx.worktreesDir, "c1")), false);
+    assert.equal((await git(fx.repo, ["branch", "--list", "taammul/cycle-*"])).stdout.trim(), "");
+    assert.equal(JSON.parse((await readFile(ledgerPath, "utf8")).trim()).outcome, "error");
+  } finally {
+    await fx.cleanup();
+  }
+});
+
+test("merge failure becomes an error record and the worktree can be cleaned", async () => {
+  const fx = await repoFixture();
+  try {
+    // main advances with a conflicting file after the worktree was created
+    const ports = createLocalPorts({
+      repoRoot: fx.repo,
+      worktreesDir: fx.worktreesDir,
+      ledgerPath: join(fx.root, "ledger", "cycles.jsonl"),
+      implementer: async (wtPath) => {
+        await writeFile(join(wtPath, "README.md"), "worktree version\n");
+        return { implementerFamily: "deepseek", newCaseOk: true, telemetry: true };
+      },
+      verify: async () => ({ ok: true, output: "ok" }),
+      bench: async () => goodBench,
+      reviewer: async () => ({ verdict: "ship", reviewerFamily: "kimi" }),
+    });
+
+    // intercept: run a conflicting commit on main between implement and merge is hard to time;
+    // instead make the worktree branch conflict with a file created by a pre-merge hook:
+    const originalBench = ports.bench.bind(ports);
+    ports.bench = async (candidate) => {
+      await writeFile(join(fx.repo, "README.md"), "main version\n");
+      await git(fx.repo, ["add", "-A"]);
+      await git(fx.repo, ["commit", "-m", "conflicting main change"]);
+      return originalBench(candidate);
+    };
+
+    const record = await runCycle(spec, ports, { mode: "gated", protectedPatterns: patterns });
+    assert.equal(record.outcome, "error");
+    assert.match(record.reasons[0] ?? "", /merge error/);
+    // the failed merge was rolled back and the worktree cleaned up
+    await assert.rejects(git(fx.repo, ["rev-parse", "--verify", "MERGE_HEAD"]));
+    assert.equal(await readFile(join(fx.repo, "README.md"), "utf8"), "main version\n");
+    assert.equal(await exists(join(fx.worktreesDir, "c1")), false);
+  } finally {
+    await fx.cleanup();
+  }
+});
+
+test("runCommand reports ok/output for success and failure", async () => {
+  const fx = await repoFixture();
+  try {
+    const ok = await runCommand(fx.repo, "node", ["-e", "console.log('hi')"]);
+    assert.deepEqual(ok, { ok: true, output: "hi" });
+    const fail = await runCommand(fx.repo, "node", ["-e", "console.error('boom'); process.exit(3)"]);
+    assert.equal(fail.ok, false);
+    assert.match(fail.output, /boom/);
+  } finally {
+    await fx.cleanup();
+  }
+});

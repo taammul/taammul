@@ -1,10 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compareScorecards } from "../src/compare.ts";
 import { instructionRevision } from "../src/revision.ts";
 import { runBench } from "../src/runner.ts";
 import { runScenario } from "../src/scenario.ts";
+import { benchVerdictForRepo } from "../src/verdict.ts";
 import type { Scenario } from "../src/types.ts";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -72,4 +74,14 @@ test("instruction revision is deterministic and well-formed", () => {
   const b = instructionRevision(root);
   assert.equal(a, b);
   assert.match(a, /^instr-[0-9a-f]{12}$/);
+});
+
+test("benchVerdictForRepo compares a worktree against the baseline scorecard", async () => {
+  const verdict = await benchVerdictForRepo(root, join(root, "ledger/scorecards/baseline.json"));
+  assert.equal(verdict.contractOk, true);
+  assert.equal(verdict.deterministicOk, true);
+  assert.equal(verdict.manipulationOk, true);
+  assert.equal(verdict.liveRegression, false);
+  assert.equal(verdict.perfRegression, false);
+  assert.equal(verdict.holdoutOk, null); // holdout not wired → escalates rather than auto-merges
 });

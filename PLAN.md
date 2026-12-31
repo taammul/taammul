@@ -9,14 +9,17 @@ Goal: everything the gate needs to exist, built by the developer agent with the 
 - [x] Name, org, repo, governing docs, license + No-Claude Rider
 - [ ] Decide remaining defaults: model adapter (opencode-go), IDE protocol (ACP), donation platform
       (Open Collective + GitHub Sponsors), bot account, holdout storage
-- [ ] Kernel skeleton + tests: mode, policy, gate (single-use grants), budget governor,
-      protected-paths manifest, reviewer policy, quarantine classifier
+- [x] Kernel skeleton + tests: mode, policy, gate (single-use grants), budget governor,
+      protected-paths manifest, reviewer policy, quarantine classifier, merge decision, cycle runner
+- [x] Local loop ports: git worktree isolation, commit/diff, local merge with conflict rollback,
+      verify + bench + reviewer hooks, append-only cycle ledger
 - [x] Protocol v0: validators, conformance fixtures, NDJSON framing, headless loopback adapter (JSON Schema pending)
 - [x] Core skeleton: agent loop, tool interface, scripted model provider, protocol-facing brain (deterministic tests)
 - [x] Ikhtibar v1 frozen (deterministic): L1 contracts, L2 scenarios, L3 manipulation corpus +
       protocol attacks + quarantine classifier, L5 provisional budgets; runner, compare, CLI
 - [x] Scorecard on `main`, repeatable and green; baseline recorded (`ledger/scorecards/baseline.json`)
 - [ ] L4 live-model task set + provider adapter (blocked on opencode-go wiring)
+- [ ] Implementer + independent reviewer wired to models; first real cycle end to end
 - [ ] Rollback drill: bad change caught by bench and auto-reverted
 - [ ] Repo admin armed: branch protection, CODEOWNERS, protected-path ruleset, bot with PR-only
       token, trusted CI path for holdout; holdout seeded by human

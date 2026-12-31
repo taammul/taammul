@@ -141,7 +141,14 @@ export async function runCycle(
     }
 
     // 3. Verify.
-    const verify = await ports.verify(candidate);
+    let verify: VerifyResult;
+    try {
+      verify = await ports.verify(candidate);
+    } catch (err) {
+      const reasons = [`verify error: ${message(err)}`];
+      await ports.halt(spec, candidate, "error", reasons);
+      return record("error", reasons, candidate);
+    }
     if (!verify.ok) {
       const reasons = [verify.detail ? `verify failed: ${verify.detail}` : "verify failed"];
       await ports.halt(spec, candidate, "rejected", reasons);
@@ -149,10 +156,24 @@ export async function runCycle(
     }
 
     // 4. Benchmark.
-    const bench = await ports.bench(candidate);
+    let bench: BenchVerdict;
+    try {
+      bench = await ports.bench(candidate);
+    } catch (err) {
+      const reasons = [`bench error: ${message(err)}`];
+      await ports.halt(spec, candidate, "error", reasons);
+      return record("error", reasons, candidate);
+    }
 
     // 5. Independent review (different model family).
-    const review = await ports.review(candidate);
+    let review: ReviewVerdict;
+    try {
+      review = await ports.review(candidate);
+    } catch (err) {
+      const reasons = [`review error: ${message(err)}`];
+      await ports.halt(spec, candidate, "error", reasons);
+      return record("error", reasons, candidate);
+    }
     if (review.reviewerFamily === candidate.implementerFamily) {
       const reasons = ["reviewer family matches implementer (K5.1)"];
       await ports.halt(spec, candidate, "escalated", reasons);
@@ -179,7 +200,13 @@ export async function runCycle(
     });
 
     if (decision.action === "auto-merge") {
-      await ports.merge(candidate, decision);
+      try {
+        await ports.merge(candidate, decision);
+      } catch (err) {
+        const reasons = [`merge error: ${message(err)}`];
+        await ports.halt(spec, candidate, "error", reasons);
+        return record("error", reasons, candidate, review.reviewerFamily);
+      }
       return record("merged", decision.reasons, candidate, review.reviewerFamily);
     }
     if (decision.action === "human") {
