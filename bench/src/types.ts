@@ -95,6 +95,10 @@ export interface Manifest {
     deterministicSuiteMsMax: number;
     rssMbMax: number;
   };
+  cache: {
+    usageLedger: string;
+    minHitRate: Record<"implementer" | "reviewer" | "operator", number>;
+  };
 }
 
 export interface BenchMeta {

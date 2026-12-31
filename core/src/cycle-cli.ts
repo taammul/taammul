@@ -1,18 +1,26 @@
 // Run one real improvement cycle end to end:
 //   pnpm cycle --title "..." [--kind feature|process|research] [--id cycle-001]
 //             [--implementer opencode-go/deepseek-v4.1-flash] [--reviewer opencode-go/kimi-k3.2-flash]
-//             [--mode gated|bootstrap]
+//             [--mode gated|bootstrap] [--operator-session ses_...]
 // Implementer and reviewer are separate opencode CLI sessions (different model families).
+// Sessions are archived on creation, usage (incl. cache hit rate) is recorded in
+// ledger/usage.jsonl, and scripted sessions are deleted afterwards.
 
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { benchVerdictForRepo } from "../../bench/src/verdict.ts";
 import { runCycle, type CycleKind } from "../../kernel/src/loop.ts";
 import { parseMode, type Mode } from "../../kernel/src/policy.ts";
 import { parseProtectedPaths } from "../../kernel/src/protected.ts";
+import { makeRoleUsage, type RoleUsage } from "../../kernel/src/usage.ts";
 import { createLocalPorts } from "./loop-ports.ts";
-import { createOpenCodeImplementer, createOpenCodeReviewer } from "./opencode.ts";
+import {
+  createOpenCodeImplementer,
+  createOpenCodeReviewer,
+  deleteOpenCodeSession,
+  readOpenCodeSessionUsage,
+} from "./opencode.ts";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -24,7 +32,7 @@ function arg(flag: string): string | undefined {
 const title = arg("--title");
 if (title === undefined || title.trim() === "") {
   console.error(
-    'usage: pnpm cycle --title "..." [--kind feature|process|research] [--id cycle-001] [--implementer model] [--reviewer model] [--mode gated|bootstrap]',
+    'usage: pnpm cycle --title "..." [--kind feature|process|research] [--id cycle-001] [--implementer model] [--reviewer model] [--mode gated|bootstrap] [--operator-session ses_...]',
   );
   process.exit(2);
 }
@@ -56,6 +64,25 @@ const log = (line: string): void => {
   console.error(line);
 };
 
+// Operator usage snapshot (the OpenCode session driving this cycle), if known.
+const operatorSessionId =
+  arg("--operator-session") ?? process.env["TAAMMUL_OPERATOR_SESSION"] ?? process.env["OPENCODE_SESSION_ID"];
+let operatorUsage: RoleUsage | undefined;
+if (operatorSessionId !== undefined && operatorSessionId.trim() !== "") {
+  const snapshot = await readOpenCodeSessionUsage(operatorSessionId);
+  if (snapshot !== null) {
+    operatorUsage = makeRoleUsage("operator", {
+      model: snapshot.model,
+      sessionId: snapshot.sessionId !== "" ? snapshot.sessionId : operatorSessionId,
+      inputTokens: snapshot.inputTokens,
+      cacheReadTokens: snapshot.cacheReadTokens,
+      cacheWriteTokens: snapshot.cacheWriteTokens,
+      outputTokens: snapshot.outputTokens,
+      costUnits: snapshot.costUnits,
+    });
+  }
+}
+
 const ports = createLocalPorts({
   repoRoot: root,
   worktreesDir,
@@ -70,6 +97,33 @@ const ports = createLocalPorts({
 const record = await runCycle(
   { id, kind, title, source: "human" },
   ports,
-  { mode, protectedPatterns, implementerFamily: implementerModel },
+  {
+    mode,
+    protectedPatterns,
+    implementerFamily: implementerModel,
+    ...(operatorUsage !== undefined ? { operatorUsage } : {}),
+  },
 );
+
+// Usage ledger: one JSONL record per cycle with per-role token + cache counters.
+const usageLedger = join(root, "ledger", "usage.jsonl");
+mkdirSync(dirname(usageLedger), { recursive: true });
+appendFileSync(
+  usageLedger,
+  JSON.stringify({
+    ts: record.endedAt,
+    cycleId: record.cycleId,
+    outcome: record.outcome,
+    usage: record.usage,
+  }) + "\n",
+);
+
+// Scripted sessions are archived and short-lived: delete them once usage is recorded.
+for (const entry of record.usage) {
+  if (entry.role !== "implementer" && entry.role !== "reviewer") continue;
+  if (entry.sessionId === null || entry.sessionId === "") continue;
+  const deleted = await deleteOpenCodeSession(entry.sessionId);
+  log(`[cycle ${record.cycleId}] session ${entry.sessionId} (${entry.role}) ${deleted ? "deleted" : "delete failed"}`);
+}
+
 console.log(JSON.stringify(record, null, 2));

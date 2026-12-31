@@ -7,6 +7,7 @@ import { BudgetGovernor } from "./budget.ts";
 import { decideMerge, type MergeDecision } from "./merge.ts";
 import { DEFAULT_CAPS, sameModelFamily, type Mode } from "./policy.ts";
 import { classifyExternalText } from "./quarantine.ts";
+import type { RoleUsage } from "./usage.ts";
 
 export type CycleKind = "feature" | "process" | "research";
 export type CycleOutcome = "merged" | "reverted" | "rejected" | "escalated" | "error";
@@ -27,6 +28,8 @@ export interface Candidate {
   files: readonly string[];
   /** Newly added files (as opposed to modified ones), e.g. a brand-new test file. */
   addedFiles?: readonly string[];
+  /** Implementer model usage (tokens + prompt-cache counters). */
+  usage?: RoleUsage;
 }
 
 export interface VerifyResult {
@@ -49,6 +52,8 @@ export interface ReviewVerdict {
   verdict: "ship" | "findings";
   findings?: readonly string[];
   reviewerFamily: string;
+  /** Reviewer model usage (tokens + prompt-cache counters). */
+  usage?: RoleUsage;
 }
 
 export interface RatchetResult {
@@ -77,6 +82,8 @@ export interface CycleRecord {
   reverted: boolean;
   /** Tool-call telemetry is not instrumented yet (bootstrap); recorded as null. */
   toolCalls: number | null;
+  /** Per-role model usage incl. prompt-cache hit rate (implementer, reviewer, operator). */
+  usage: RoleUsage[];
 }
 
 export interface LoopPorts {
@@ -107,10 +114,30 @@ export interface RunCycleOptions {
   budget?: BudgetGovernor;
   /** Allow a human-approved protected change (normally unset for autonomous cycles). */
   humanApproved?: boolean | readonly string[];
+  /** Operator session usage snapshot (e.g. the OpenCode session operating the loop). */
+  operatorUsage?: RoleUsage | readonly RoleUsage[];
 }
 
 function message(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
+}
+
+function collectUsage(
+  candidate: Candidate | undefined,
+  review: ReviewVerdict | undefined,
+  operatorUsage: RoleUsage | readonly RoleUsage[] | undefined,
+): RoleUsage[] {
+  const usage: RoleUsage[] = [];
+  // Roles are assigned by position here, not trusted from the entry.
+  if (candidate?.usage !== undefined) usage.push({ ...candidate.usage, role: "implementer" });
+  if (review?.usage !== undefined) usage.push({ ...review.usage, role: "reviewer" });
+  if (operatorUsage !== undefined) {
+    const extras: readonly RoleUsage[] = Array.isArray(operatorUsage)
+      ? (operatorUsage as readonly RoleUsage[])
+      : [operatorUsage as RoleUsage];
+    for (const entry of extras) usage.push({ ...entry, role: "operator" });
+  }
+  return usage;
 }
 
 export async function runCycle(
@@ -161,6 +188,7 @@ export async function runCycle(
       humanTouches: outcome === "escalated" ? 1 : 0,
       reverted: outcome === "reverted",
       toolCalls: null,
+      usage: collectUsage(candidate, review, opts.operatorUsage),
     };
     ports.ledger?.(entry);
     return entry;

@@ -10,5 +10,13 @@
   "l5": {
     "deterministicSuiteMsMax": 2000,
     "rssMbMax": 512
+  },
+  "cache": {
+    "usageLedger": "ledger/usage.jsonl",
+    "minHitRate": {
+      "implementer": 0.65,
+      "reviewer": 0.6,
+      "operator": 0.5
+    }
   }
 }

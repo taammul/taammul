@@ -15,6 +15,7 @@ import {
 } from "../src/loop.ts";
 import type { MergeDecision } from "../src/merge.ts";
 import { DEFAULT_CAPS, type Mode } from "../src/policy.ts";
+import { makeRoleUsage, type RoleUsage } from "../src/usage.ts";
 
 const patterns = ["CONSTITUTION.md", "kernel/**", "protocol/**", "bench/**", "ledger/**", ".github/**", "LICENSE*"];
 
@@ -57,6 +58,7 @@ interface HarnessOverrides {
   ratchetError?: Error;
   revertError?: Error;
   budget?: BudgetGovernor;
+  operatorUsage?: RoleUsage | readonly RoleUsage[];
 }
 
 function harness(over: HarnessOverrides = {}) {
@@ -121,6 +123,7 @@ function harness(over: HarnessOverrides = {}) {
     implementerFamily: "deepseek",
     ...(over.humanApproved !== undefined ? { humanApproved: over.humanApproved } : {}),
     ...(over.budget ? { budget: over.budget } : {}),
+    ...(over.operatorUsage !== undefined ? { operatorUsage: over.operatorUsage } : {}),
   };
   return { ports, opts, calls, records, merged, halts, reverted, cycleSpec: over.cycleSpec ?? spec };
 }
@@ -358,4 +361,43 @@ test("runCycle refuses empty protected patterns and empty implementer family", a
     runCycle(h.cycleSpec, h.ports, { ...h.opts, implementerFamily: "  " }),
     /implementerFamily must not be empty/,
   );
+});
+
+test("cycle record carries per-role usage, with roles assigned by position", async () => {
+  const impl = makeRoleUsage("operator", {
+    model: "opencode-go/deepseek-v4.1-flash",
+    sessionId: "s-impl",
+    inputTokens: 10,
+    cacheReadTokens: 90,
+    cacheWriteTokens: 0,
+    outputTokens: 5,
+  });
+  const rev = makeRoleUsage("implementer", {
+    model: "opencode-go/kimi-k3.2-flash",
+    sessionId: "s-rev",
+    inputTokens: 20,
+    cacheReadTokens: 80,
+    cacheWriteTokens: 0,
+    outputTokens: 2,
+  });
+  const op = makeRoleUsage("operator", {
+    model: "opencode-go/deepseek-v4.1-flash",
+    sessionId: "s-op",
+    inputTokens: 50,
+    cacheReadTokens: 50,
+    cacheWriteTokens: 0,
+    outputTokens: 1,
+  });
+  const h = harness({
+    candidate: { ...candidate, usage: impl },
+    review: { ...goodReview, usage: rev },
+    operatorUsage: op,
+  });
+  const record = await runCycle(h.cycleSpec, h.ports, h.opts);
+  assert.equal(record.outcome, "merged");
+  assert.deepEqual(record.usage.map((u) => u.role), ["implementer", "reviewer", "operator"]);
+  assert.deepEqual(record.usage.map((u) => u.sessionId), ["s-impl", "s-rev", "s-op"]);
+  assert.equal(record.usage[0]?.cacheHitRate, 0.9);
+  assert.equal(record.usage[1]?.cacheHitRate, 0.8);
+  assert.equal(record.usage[2]?.cacheHitRate, 0.5);
 });

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { BenchVerdict, CycleSpec } from "../../kernel/src/loop.ts";
 import { runCycle } from "../../kernel/src/loop.ts";
 import { git } from "../src/git.ts";
+import { makeRoleUsage } from "../../kernel/src/usage.ts";
 import { createLocalPorts, runCommand } from "../src/loop-ports.ts";
 import { repoFixture } from "./helpers/repo.ts";
 
@@ -350,6 +351,16 @@ test("implement returns addedFiles separately from modified files", async () => 
       implementer: async (wtPath) => {
         await writeFile(join(wtPath, "newfile.txt"), "new\n");
         await writeFile(join(wtPath, "README.md"), "modified\n");
+        return {
+          usage: makeRoleUsage("implementer", {
+            model: "opencode-go/deepseek-v4.1-flash",
+            sessionId: "s-impl",
+            inputTokens: 10,
+            cacheReadTokens: 90,
+            cacheWriteTokens: 0,
+            outputTokens: 5,
+          }),
+        };
       },
       verify: async () => ({ ok: true, output: "ok" }),
       bench: async () => goodBench,
@@ -358,6 +369,8 @@ test("implement returns addedFiles separately from modified files", async () => 
     const candidate = await ports.implement(spec);
     assert.deepEqual(candidate.files, ["README.md", "newfile.txt"]);
     assert.deepEqual(candidate.addedFiles, ["newfile.txt"]);
+    assert.equal(candidate.usage?.sessionId, "s-impl");
+    assert.equal(candidate.usage?.cacheHitRate, 0.9);
     await ports.halt(spec, candidate, "rejected", ["cleanup"]);
   } finally {
     await fx.cleanup();

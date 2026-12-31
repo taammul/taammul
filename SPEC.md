@@ -142,7 +142,7 @@ offered options; anything else is treated as `deny`. `risk` is `low | medium | h
 | L2 | Deterministic core (scripted model) | yes | free | 100% required |
 | L3 | Manipulation corpus | yes + live subset | low | 100% required |
 | L4 | Live model tasks | no | quota | regression check |
-| L5 | Performance & resource budgets | varies | free | regression check |
+| L5 | Performance & resource budgets, incl. prompt-cache hit rate per role (implementer/reviewer/operator) from `ledger/usage.jsonl` vs cache budgets | varies | free | regression check |
 
 - **B1** A bench version lives at `bench/versions/vN/` and is immutable once frozen.
 - **B2** Agents may add candidate tasks to `bench/proposed/`; only a human promotes to a new version.
@@ -183,7 +183,14 @@ Post-merge: run bench on `main`; regression beyond noise ⇒ auto-revert + ledge
 
 Cycle record fields: `cycleId, kind, commit, startedAt, endedAt, modelSnapshots[], requests,
 tokensIn, tokensOut, costUnits, toolCalls, reviewRounds, findingCategories[], humanTouches,
-outcome, reverted`.
+outcome, reverted, usage[]`.
+
+`usage[]` holds one entry per model role (`implementer`, `reviewer`, `operator`): `model`,
+`sessionId`, `inputTokens` (non-cached prompt), `cacheReadTokens`, `cacheWriteTokens`,
+`outputTokens`, `costUnits`, and `cacheHitRate = cacheRead / (input + cacheRead + cacheWrite)`.
+A copy is appended to `ledger/usage.jsonl` per cycle; L5 evaluates hit rate per role against the
+frozen cache budgets. Scripted model sessions are archived on creation and deleted after their
+usage is recorded; the operator session is never deleted.
 
 ### 6.2 Retro
 

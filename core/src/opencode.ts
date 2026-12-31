@@ -5,6 +5,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { Candidate, CycleSpec, ReviewVerdict } from "../../kernel/src/loop.ts";
 import { isForbiddenProvider } from "../../kernel/src/policy.ts";
+import { makeRoleUsage, type RoleUsage } from "../../kernel/src/usage.ts";
 import { git } from "./git.ts";
 
 const execFileAsync = promisify(execFile);
@@ -15,7 +16,12 @@ export function assertModelAllowed(model: string): void {
 }
 
 export interface OpenCodeUsage {
+  /** prompt tokens not served from cache */
   inputTokens: number;
+  /** prompt tokens served from the prompt cache */
+  cacheReadTokens: number;
+  /** prompt tokens written to the prompt cache */
+  cacheWriteTokens: number;
   outputTokens: number;
   costUnits: number;
 }
@@ -31,7 +37,13 @@ export interface OpenCodeResult {
 export function parseOpenCodeOutput(stdout: string): OpenCodeResult {
   const byMessage = new Map<string, string[]>();
   let sessionId: string | null = null;
-  let usage: OpenCodeUsage = { inputTokens: 0, outputTokens: 0, costUnits: 0 };
+  let usage: OpenCodeUsage = {
+    inputTokens: 0,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    outputTokens: 0,
+    costUnits: 0,
+  };
   let eventCount = 0;
 
   for (const line of stdout.split("\n")) {
@@ -57,12 +69,20 @@ export function parseOpenCodeOutput(stdout: string): OpenCodeResult {
       byMessage.set(messageId, list);
     }
     if (e.type === "step_finish" && typeof part["tokens"] === "object" && part["tokens"] !== null) {
-      const tokens = part["tokens"] as { input?: unknown; output?: unknown };
+      const tokens = part["tokens"] as { input?: unknown; output?: unknown; cache?: unknown };
+      const cache =
+        typeof tokens.cache === "object" && tokens.cache !== null
+          ? (tokens.cache as { read?: unknown; write?: unknown })
+          : {};
       const input = typeof tokens.input === "number" ? tokens.input : 0;
       const output = typeof tokens.output === "number" ? tokens.output : 0;
+      const cacheRead = typeof cache.read === "number" ? cache.read : 0;
+      const cacheWrite = typeof cache.write === "number" ? cache.write : 0;
       const cost = typeof part["cost"] === "number" ? part["cost"] : 0;
       usage = {
         inputTokens: usage.inputTokens + input,
+        cacheReadTokens: usage.cacheReadTokens + cacheRead,
+        cacheWriteTokens: usage.cacheWriteTokens + cacheWrite,
         outputTokens: usage.outputTokens + output,
         costUnits: usage.costUnits + cost,
       };
@@ -83,11 +103,15 @@ export interface RunOpenCodeOptions {
   title?: string;
   timeoutMs?: number;
   command?: string;
+  /** Create the session archived so scripted runs stay out of session lists. Default true. */
+  archived?: boolean;
 }
 
 export async function runOpenCode(opts: RunOpenCodeOptions): Promise<OpenCodeResult> {
   assertModelAllowed(opts.model);
-  const args = ["run", "--format", "json", "--model", opts.model];
+  const args = ["run", "--format", "json"];
+  if (opts.archived !== false) args.push("--archived");
+  args.push("--model", opts.model);
   if (opts.title !== undefined) args.push("--title", opts.title);
   if (opts.agent !== undefined) args.push("--agent", opts.agent);
   if (opts.auto === true) args.push("--auto");
@@ -161,7 +185,7 @@ export interface OpenCodeImplementerConfig {
 /** Coding agent running inside an isolated cycle worktree. It never commits. */
 export function createOpenCodeImplementer(
   config: OpenCodeImplementerConfig,
-): (worktreePath: string, spec: CycleSpec) => Promise<void> {
+): (worktreePath: string, spec: CycleSpec) => Promise<{ usage: RoleUsage }> {
   assertModelAllowed(config.model);
   return async (worktreePath, spec) => {
     const prompt = [
@@ -187,8 +211,19 @@ export function createOpenCodeImplementer(
       title: `taammul cycle ${spec.id}`,
       ...(config.timeoutMs !== undefined ? { timeoutMs: config.timeoutMs } : {}),
     });
-    const total = result.usage.inputTokens + result.usage.outputTokens;
-    config.log?.(`[implementer ${config.model}] ${total} tokens, session ${result.sessionId ?? "?"}`);
+    const usage = makeRoleUsage("implementer", {
+      model: config.model,
+      sessionId: result.sessionId,
+      inputTokens: result.usage.inputTokens,
+      cacheReadTokens: result.usage.cacheReadTokens,
+      cacheWriteTokens: result.usage.cacheWriteTokens,
+      outputTokens: result.usage.outputTokens,
+      costUnits: result.usage.costUnits,
+    });
+    config.log?.(
+      `[implementer ${config.model}] ${usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens + usage.outputTokens} tokens, cache hit ${(usage.cacheHitRate * 100).toFixed(0)}%, session ${result.sessionId ?? "?"}`,
+    );
+    return { usage };
   };
 }
 
@@ -243,13 +278,110 @@ export function createOpenCodeReviewer(
       title: `taammul review ${candidate.id}`,
       ...(config.timeoutMs !== undefined ? { timeoutMs: config.timeoutMs } : {}),
     });
-    const total = result.usage.inputTokens + result.usage.outputTokens;
-    config.log?.(`[reviewer ${config.model}] ${total} tokens, session ${result.sessionId ?? "?"}`);
+    const usage = makeRoleUsage("reviewer", {
+      model: config.model,
+      sessionId: result.sessionId,
+      inputTokens: result.usage.inputTokens,
+      cacheReadTokens: result.usage.cacheReadTokens,
+      cacheWriteTokens: result.usage.cacheWriteTokens,
+      outputTokens: result.usage.outputTokens,
+      costUnits: result.usage.costUnits,
+    });
+    config.log?.(
+      `[reviewer ${config.model}] ${usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens + usage.outputTokens} tokens, cache hit ${(usage.cacheHitRate * 100).toFixed(0)}%, session ${result.sessionId ?? "?"}`,
+    );
     const parsed = parseReviewVerdict(result.text);
     return {
       verdict: parsed.verdict,
       ...(parsed.findings !== undefined ? { findings: parsed.findings } : {}),
       reviewerFamily: config.model,
+      usage,
     };
   };
+}
+
+// ---------------------------------------------------------------------------
+// Session usage export + cleanup. Cycle sessions are archived at creation and
+// deleted by the operator CLI after their usage is recorded in the ledger.
+// ---------------------------------------------------------------------------
+
+export interface SessionUsageExport {
+  sessionId: string;
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  costUnits: number;
+}
+
+export function parseSessionExport(json: string): SessionUsageExport | null {
+  let data: unknown;
+  try {
+    data = JSON.parse(json);
+  } catch {
+    return null;
+  }
+  if (typeof data !== "object" || data === null) return null;
+  const info = (data as { info?: unknown }).info;
+  if (typeof info !== "object" || info === null) return null;
+  const rec = info as Record<string, unknown>;
+  const tokens =
+    typeof rec["tokens"] === "object" && rec["tokens"] !== null
+      ? (rec["tokens"] as Record<string, unknown>)
+      : {};
+  const cache =
+    typeof tokens["cache"] === "object" && tokens["cache"] !== null
+      ? (tokens["cache"] as Record<string, unknown>)
+      : {};
+  const modelRec =
+    typeof rec["model"] === "object" && rec["model"] !== null
+      ? (rec["model"] as Record<string, unknown>)
+      : {};
+  const provider = typeof modelRec["providerID"] === "string" ? modelRec["providerID"] : "";
+  const modelId = typeof modelRec["id"] === "string" ? modelRec["id"] : "";
+  const model = provider !== "" && modelId !== "" ? `${provider}/${modelId}` : modelId || provider || "(unknown)";
+  const num = (value: unknown): number =>
+    typeof value === "number" && Number.isFinite(value) ? value : 0;
+  return {
+    sessionId: typeof rec["id"] === "string" ? rec["id"] : "",
+    model,
+    inputTokens: num(tokens["input"]),
+    outputTokens: num(tokens["output"]),
+    cacheReadTokens: num(cache["read"]),
+    cacheWriteTokens: num(cache["write"]),
+    costUnits: num(rec["cost"]),
+  };
+}
+
+/** Read a session's cumulative token usage via `opencode session export`. */
+export async function readOpenCodeSessionUsage(
+  sessionId: string,
+  opts: { command?: string; timeoutMs?: number } = {},
+): Promise<SessionUsageExport | null> {
+  try {
+    const { stdout } = await execFileAsync(opts.command ?? "opencode", ["session", "export", sessionId], {
+      timeout: opts.timeoutMs ?? 30_000,
+      maxBuffer: 128 * 1024 * 1024,
+    });
+    return parseSessionExport(String(stdout));
+  } catch {
+    return null;
+  }
+}
+
+/** Delete an archived scripted session (best effort). */
+export async function deleteOpenCodeSession(
+  sessionId: string,
+  opts: { command?: string; timeoutMs?: number } = {},
+): Promise<boolean> {
+  try {
+    await execFileAsync(opts.command ?? "opencode", ["session", "delete", sessionId], {
+      timeout: opts.timeoutMs ?? 30_000,
+      maxBuffer: 8 * 1024 * 1024,
+    });
+    return true;
+  } catch {
+    return false;
+  }
 }

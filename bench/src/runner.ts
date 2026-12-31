@@ -2,7 +2,7 @@
 // bench version and produces a scorecard. Drives the brain only through the
 // protocol (loopback) — never imports core internals beyond the brain factory.
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { performance } from "node:perf_hooks";
@@ -20,6 +20,7 @@ import {
   type ErrorMessage,
   type OutboundMessage,
 } from "../../protocol/src/index.ts";
+import { aggregateUsage, USAGE_ROLES, validateUsageRecord, type UsageLedgerRecord } from "./cache.ts";
 import { runScenario } from "./scenario.ts";
 import {
   LAYER_IDS,
@@ -283,7 +284,64 @@ export async function runBench(
         : [`${rssMb}MB exceeds ${manifest.l5.rssMbMax}MB`],
     ),
   ];
-  layers.L5 = summarizeLayer("L5", l5Checks, 0, { metrics: { deterministicMs, rssMb } });
+  // L5 cache efficiency: prompt-cache hit rate per role from the usage ledger.
+  const usageLedgerPath = join(root, manifest.cache.usageLedger);
+  let usageRecords: UsageLedgerRecord[] = [];
+  const usageFailures: string[] = [];
+  let usageLedgerPresent = false;
+  if (existsSync(usageLedgerPath)) {
+    try {
+      usageRecords = parseJsonl<UsageLedgerRecord>(readFileSync(usageLedgerPath, "utf8"));
+      usageLedgerPresent = usageRecords.length > 0;
+      usageRecords.forEach((record, index) => {
+        for (const failure of validateUsageRecord(record)) usageFailures.push(`line ${index + 1}: ${failure}`);
+      });
+    } catch (err) {
+      usageLedgerPresent = true;
+      usageFailures.push(errorMessage(err));
+    }
+  }
+  if (!usageLedgerPresent) {
+    l5Checks.push({
+      id: "l5-usage-ledger",
+      layer: "L5",
+      passed: true,
+      skipped: true,
+      detail: "no usage ledger recorded yet",
+    });
+  } else {
+    l5Checks.push(makeResult("l5-usage-ledger", "L5", usageFailures));
+  }
+
+  const byRole = new Map(aggregateUsage(usageRecords).map((aggregate) => [aggregate.role, aggregate]));
+  const cacheMetrics: Record<string, number> = {};
+  for (const role of USAGE_ROLES) {
+    const aggregate = byRole.get(role);
+    const min = manifest.cache.minHitRate[role];
+    if (aggregate === undefined) {
+      l5Checks.push({
+        id: `l5-cache-hit-rate-${role}`,
+        layer: "L5",
+        passed: true,
+        skipped: true,
+        detail: `no ${role} usage samples`,
+      });
+      continue;
+    }
+    cacheMetrics[`cacheHitRate_${role}`] = Math.round(aggregate.hitRate * 1000) / 1000;
+    const actual = `${(aggregate.hitRate * 100).toFixed(1)}%`;
+    const budget = `${(min * 100).toFixed(0)}%`;
+    const detail = `${role} cache hit rate ${actual} (${aggregate.sessions} sessions) vs budget ${budget}`;
+    if (aggregate.hitRate < min) {
+      l5Checks.push({ id: `l5-cache-hit-rate-${role}`, layer: "L5", passed: false, detail });
+    } else {
+      l5Checks.push({ id: `l5-cache-hit-rate-${role}`, layer: "L5", passed: true, detail });
+    }
+  }
+
+  layers.L5 = summarizeLayer("L5", l5Checks, 0, {
+    metrics: { deterministicMs, rssMb, ...cacheMetrics },
+  });
 
   const durationMs = Date.now() - startedMs;
   const ok = LAYER_IDS.every((id) => layers[id].ok);

@@ -16,6 +16,7 @@ import type {
   RatchetResult,
   ReviewVerdict,
 } from "../../kernel/src/loop.ts";
+import type { RoleUsage } from "../../kernel/src/usage.ts";
 import { git, WorktreeManager, type Worktree, type WorktreeAuthor } from "./git.ts";
 
 const execFileAsync = promisify(execFile);
@@ -48,7 +49,7 @@ export interface LocalPortsConfig {
   repoRoot: string;
   worktreesDir: string;
   /** Run the coding agent inside the isolated worktree; leave changes uncommitted. */
-  implementer: (worktreePath: string, spec: CycleSpec) => Promise<void>;
+  implementer: (worktreePath: string, spec: CycleSpec) => Promise<{ usage?: RoleUsage } | void>;
   /** Symlink this node_modules directory into each worktree (worktrees have no deps installed). */
   linkNodeModules?: string;
   /** Defaults to `pnpm verify` in the worktree. */
@@ -112,16 +113,18 @@ export function createLocalPorts(config: LocalPortsConfig): LoopPorts {
             if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
           }
         }
-        await config.implementer(worktree.path, spec);
+        const outcome = await config.implementer(worktree.path, spec);
         await manager.commitAll(worktree, `taammul: ${spec.title} (${spec.id})`);
         const files = await manager.changedFiles(worktree);
         const addedFiles = await manager.addedFiles(worktree);
+        const usage = outcome !== undefined && outcome !== null ? outcome.usage : undefined;
         return {
           id: spec.id,
           title: spec.title,
           kind: spec.kind,
           files,
           addedFiles: addedFiles.filter((file) => files.includes(file)),
+          ...(usage !== undefined ? { usage } : {}),
         };
       } catch (err) {
         await cleanup(true).catch(() => {});

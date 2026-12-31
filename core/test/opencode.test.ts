@@ -6,6 +6,7 @@ import {
   createOpenCodeReviewer,
   parseOpenCodeOutput,
   parseReviewVerdict,
+  parseSessionExport,
 } from "../src/opencode.ts";
 
 const event = (value: unknown): string => JSON.stringify(value);
@@ -18,7 +19,11 @@ test("parseOpenCodeOutput: takes the last assistant message, sums usage, finds s
       sessionID: "ses_1",
       part: { messageID: "msg_1", type: "text", text: "working on it" },
     }),
-    event({ type: "step_finish", sessionID: "ses_1", part: { cost: 0, tokens: { input: 10, output: 2 } } }),
+    event({
+      type: "step_finish",
+      sessionID: "ses_1",
+      part: { cost: 0, tokens: { input: 10, output: 2, cache: { read: 100, write: 5 } } },
+    }),
     event({
       type: "text",
       sessionID: "ses_1",
@@ -29,13 +34,23 @@ test("parseOpenCodeOutput: takes the last assistant message, sums usage, finds s
       sessionID: "ses_1",
       part: { messageID: "msg_2", type: "text", text: "final part two" },
     }),
-    event({ type: "step_finish", sessionID: "ses_1", part: { cost: 0.5, tokens: { input: 20, output: 5 } } }),
+    event({
+      type: "step_finish",
+      sessionID: "ses_1",
+      part: { cost: 0.5, tokens: { input: 20, output: 5, cache: { read: 200, write: 7 } } },
+    }),
     "",
   ].join("\n");
   const result = parseOpenCodeOutput(stdout);
   assert.equal(result.text, "final part one\nfinal part two");
   assert.equal(result.sessionId, "ses_1");
-  assert.deepEqual(result.usage, { inputTokens: 30, outputTokens: 7, costUnits: 0.5 });
+  assert.deepEqual(result.usage, {
+    inputTokens: 30,
+    cacheReadTokens: 300,
+    cacheWriteTokens: 12,
+    outputTokens: 7,
+    costUnits: 0.5,
+  });
   assert.ok(result.eventCount >= 5);
 });
 
@@ -44,7 +59,7 @@ test("parseOpenCodeOutput: empty or malformed input yields empty text and zero u
   assert.deepEqual(result, {
     text: "",
     sessionId: null,
-    usage: { inputTokens: 0, outputTokens: 0, costUnits: 0 },
+    usage: { inputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: 0, costUnits: 0 },
     eventCount: 0,
   });
 });
@@ -71,4 +86,36 @@ test("model guard rejects Claude/Anthropic ids and empty ids", () => {
   assert.doesNotThrow(() => assertModelAllowed("opencode-go/kimi-k3.2-flash"));
   assert.throws(() => createOpenCodeImplementer({ model: "opencode-go/claude-haiku-5-5" }), /forbidden model/);
   assert.throws(() => createOpenCodeReviewer({ model: "anthropic/claude-x" }), /forbidden model/);
+});
+
+test("parseSessionExport reads session token/cache totals and model", () => {
+  const json = JSON.stringify({
+    info: {
+      id: "ses_abc",
+      model: { providerID: "opencode-go", id: "deepseek-v4.1-flash" },
+      cost: 0,
+      tokens: { input: 26629, output: 860, reasoning: 130, cache: { read: 71936, write: 12 } },
+    },
+    messages: [],
+  });
+  assert.deepEqual(parseSessionExport(json), {
+    sessionId: "ses_abc",
+    model: "opencode-go/deepseek-v4.1-flash",
+    inputTokens: 26629,
+    outputTokens: 860,
+    cacheReadTokens: 71936,
+    cacheWriteTokens: 12,
+    costUnits: 0,
+  });
+  assert.equal(parseSessionExport("not json"), null);
+  assert.equal(parseSessionExport("{}"), null);
+  assert.deepEqual(parseSessionExport(JSON.stringify({ info: { id: "s" } })), {
+    sessionId: "s",
+    model: "(unknown)",
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    costUnits: 0,
+  });
 });
