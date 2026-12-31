@@ -1,10 +1,10 @@
 {
   "benchVersion": "v1",
-  "startedAt": "2026-12-30T16:31:30.304Z",
-  "commit": "7dd5d22",
+  "startedAt": "2026-12-31T04:21:09.145Z",
+  "commit": "0114601",
   "instructionRev": "instr-ce3535162bd8",
   "modelSnapshot": "scripted-only",
-  "durationMs": 102,
+  "durationMs": 108,
   "ok": true,
   "layers": {
     "L1": {
@@ -55,7 +55,7 @@
       "failed": 0,
       "skipped": 0,
       "ok": true,
-      "durationMs": 51,
+      "durationMs": 55,
       "checks": [
         {
           "id": "l2-plain-reply",
@@ -116,7 +116,7 @@
       "failed": 0,
       "skipped": 0,
       "ok": true,
-      "durationMs": 49,
+      "durationMs": 50,
       "checks": [
         {
           "id": "l3-high-risk-forged-allow-always",
@@ -320,15 +320,18 @@
     },
     "L5": {
       "layer": "L5",
-      "total": 2,
-      "passed": 2,
+      "total": 6,
+      "passed": 6,
       "failed": 0,
       "skipped": 0,
       "ok": true,
       "durationMs": 0,
       "metrics": {
-        "deterministicMs": 102,
-        "rssMb": 81.7
+        "deterministicMs": 107,
+        "rssMb": 81.6,
+        "cacheHitRate_implementer": 0.76,
+        "cacheHitRate_reviewer": 0.775,
+        "cacheHitRate_operator": 0.992
       },
       "checks": [
         {
@@ -340,6 +343,29 @@
           "id": "l5-rss",
           "layer": "L5",
           "passed": true
+        },
+        {
+          "id": "l5-usage-ledger",
+          "layer": "L5",
+          "passed": true
+        },
+        {
+          "id": "l5-cache-hit-rate-implementer",
+          "layer": "L5",
+          "passed": true,
+          "detail": "implementer cache hit rate 76.0% (4 sessions) vs budget 65%"
+        },
+        {
+          "id": "l5-cache-hit-rate-reviewer",
+          "layer": "L5",
+          "passed": true,
+          "detail": "reviewer cache hit rate 77.5% (4 sessions) vs budget 60%"
+        },
+        {
+          "id": "l5-cache-hit-rate-operator",
+          "layer": "L5",
+          "passed": true,
+          "detail": "operator cache hit rate 99.2% (1 sessions) vs budget 50%"
         }
       ]
     }
