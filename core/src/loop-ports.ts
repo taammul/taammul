@@ -4,6 +4,7 @@
 
 import { execFile } from "node:child_process";
 import { appendFileSync, mkdirSync } from "node:fs";
+import { symlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import type {
@@ -48,6 +49,8 @@ export interface LocalPortsConfig {
   worktreesDir: string;
   /** Run the coding agent inside the isolated worktree; leave changes uncommitted. */
   implementer: (worktreePath: string, spec: CycleSpec) => Promise<void>;
+  /** Symlink this node_modules directory into each worktree (worktrees have no deps installed). */
+  linkNodeModules?: string;
   /** Defaults to `pnpm verify` in the worktree. */
   verify?: (worktreePath: string, candidate: Candidate) => Promise<CommandResult>;
   /** Runs the bench on the given repo path (worktree pre-merge, repo root post-merge). */
@@ -102,6 +105,13 @@ export function createLocalPorts(config: LocalPortsConfig): LoopPorts {
       lastMergeSha = null;
       worktree = await manager.create(spec.id);
       try {
+        if (config.linkNodeModules !== undefined) {
+          try {
+            await symlink(config.linkNodeModules, join(worktree.path, "node_modules"));
+          } catch (err) {
+            if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+          }
+        }
         await config.implementer(worktree.path, spec);
         await manager.commitAll(worktree, `taammul: ${spec.title} (${spec.id})`);
         const files = await manager.changedFiles(worktree);

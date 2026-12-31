@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { access, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BenchVerdict, CycleSpec } from "../../kernel/src/loop.ts";
 import { runCycle } from "../../kernel/src/loop.ts";
@@ -307,6 +308,34 @@ test("ratchet error also reverts; a revert failure becomes an error record", asy
     assert.equal(second.outcome, "escalated");
     assert.ok(second.reasons.some((r) => /revert error: no merge commit to revert/.test(r)));
   } finally {
+    await fx.cleanup();
+  }
+});
+
+test("worktree gets a node_modules symlink when linkNodeModules is configured", async () => {
+  const fx = await repoFixture();
+  const fakeModules = await mkdtemp(join(tmpdir(), "taammul-nm-"));
+  try {
+    await writeFile(join(fakeModules, "marker.txt"), "ok\n");
+    let seen = false;
+    const ports = createLocalPorts({
+      repoRoot: fx.repo,
+      worktreesDir: fx.worktreesDir,
+      linkNodeModules: fakeModules,
+      ledgerPath: join(fx.root, "ledger", "cycles.jsonl"),
+      implementer: async (wtPath) => {
+        await writeFile(join(wtPath, "feature.txt"), "x\n");
+        seen = (await readFile(join(wtPath, "node_modules", "marker.txt"), "utf8")) === "ok\n";
+      },
+      verify: async () => ({ ok: true, output: "ok" }),
+      bench: async () => goodBench,
+      reviewer: async () => ({ verdict: "ship", reviewerFamily: "kimi" }),
+    });
+    const record = await runCycle(spec, ports, { mode: "gated", protectedPatterns: patterns, implementerFamily: "deepseek" });
+    assert.equal(record.outcome, "merged");
+    assert.equal(seen, true);
+  } finally {
+    await rm(fakeModules, { recursive: true, force: true });
     await fx.cleanup();
   }
 });
