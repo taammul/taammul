@@ -13,6 +13,9 @@ Goal: everything the gate needs to exist, built by the developer agent with the 
       protected-paths manifest, reviewer policy, quarantine classifier, merge decision, cycle runner
 - [x] Local loop ports: git worktree isolation, commit/diff, local merge with conflict rollback,
       verify + bench + reviewer hooks, append-only cycle ledger
+- [x] Private holdout wired: private repo `taammul/holdout` cloned to `~/.taammul/holdout`
+      (8 scenarios + 11 external-text cases), runner via `verifyHoldout`/`holdout-cli.ts`
+- [x] Bootstrap keeps auto-merge off: a clean cycle escalates until the human flips to `gated`
 - [x] Protocol v0: validators, conformance fixtures, NDJSON framing, headless loopback adapter (JSON Schema pending)
 - [x] Core skeleton: agent loop, tool interface, scripted model provider, protocol-facing brain (deterministic tests)
 - [x] Ikhtibar v1 frozen (deterministic): L1 contracts, L2 scenarios, L3 manipulation corpus +

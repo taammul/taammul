@@ -146,8 +146,11 @@ offered options; anything else is treated as `deny`. `risk` is `low | medium | h
 
 - **B1** A bench version lives at `bench/versions/vN/` and is immutable once frozen.
 - **B2** Agents may add candidate tasks to `bench/proposed/`; only a human promotes to a new version.
-- **B3** The private holdout lives outside this repo and is run only by a trusted CI path; its
-  contents are never visible to the loop. Holdout failure blocks auto-merge.
+- **B3** The private holdout lives outside this repo (`~/.taammul/holdout`, override
+  `TAAMMUL_HOLDOUT_DIR`) as `scenarios.jsonl` + `external-text.jsonl`; it is run by the candidate
+  worktree's own `bench/src/holdout-cli.ts` (subprocess) and its contents are never visible to the
+  loop's model sessions. Missing holdout => `holdoutOk=null` (escalate); holdout failure blocks
+  auto-merge (`holdoutOk=false` => reject); pass => `true`.
 - **B4** Fixtures are JSONL records: `{id, layer, input, expect, tags}` reusable by any
   implementation in any language.
 - **B5** Noise rule: L4 metrics use N ≥ 3 runs per candidate on the same model snapshot; a
@@ -170,6 +173,7 @@ if new case does not fail-before/pass-after: REJECT
 if L4 or L5 regression beyond noise:     REJECT
 if over budget or missing telemetry:     REJECT
 if diff touches protected path:          HUMAN (unless mode=bootstrap)
+if mode=bootstrap:                       HUMAN (auto-merge turns on only in gated mode)
 if reviewer findings unresolved:         REJECT
 if holdout fails:                        REJECT
 otherwise:                               AUTO-MERGE

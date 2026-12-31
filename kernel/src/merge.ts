@@ -83,5 +83,13 @@ export function decideMerge(evidence: MergeEvidence): MergeDecision {
     return { action: "human", reasons: ["holdout not run"] };
   }
 
+  // Bootstrap is supervised: auto-merge only turns on when the human flips the mode.
+  if (evidence.mode === "bootstrap" && evidence.humanApproved !== true) {
+    return {
+      action: "human",
+      reasons: ["bootstrap mode: auto-merge is off until the human flips to gated"],
+    };
+  }
+
   return { action: "auto-merge", reasons: [] };
 }

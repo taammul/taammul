@@ -77,12 +77,14 @@ test("instruction revision is deterministic and well-formed", () => {
 });
 
 test("benchVerdictForRepo compares a worktree against the baseline scorecard", async () => {
-  const verdict = await benchVerdictForRepo(root, join(root, "ledger/scorecards/baseline.json"));
+  const verdict = await benchVerdictForRepo(root, join(root, "ledger/scorecards/baseline.json"), {
+    holdoutDir: join(root, "no-such-holdout-dir"),
+  });
   assert.equal(verdict.contractOk, true);
   assert.equal(verdict.deterministicOk, true);
   assert.equal(verdict.manipulationOk, true);
   assert.equal(typeof verdict.newCaseOk, "boolean"); // depends on what HEAD~1..HEAD changed
   assert.equal(verdict.liveRegression, false);
   assert.equal(verdict.perfRegression, false);
-  assert.equal(verdict.holdoutOk, null); // holdout not wired → escalates rather than auto-merges
+  assert.equal(verdict.holdoutOk, null); // holdout dir absent → escalates rather than auto-merges
 });

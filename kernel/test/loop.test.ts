@@ -220,16 +220,23 @@ test("bench evidence gates: regression, missing new case, holdout", async () => 
   assert.deepEqual(noHoldout.calls.at(-1), "halt:escalated");
 });
 
-test("protected files escalate in gated mode, merge in bootstrap (except always-human)", async () => {
+test("protected files escalate in gated mode; bootstrap keeps auto-merge off", async () => {
   const gated = harness({ candidate: { ...candidate, files: ["kernel/src/gate.ts"] } });
   const gatedRecord = await runCycle(gated.cycleSpec, gated.ports, gated.opts);
   assert.equal(gatedRecord.outcome, "escalated");
   assert.ok(gatedRecord.reasons.includes("path:kernel/src/gate.ts"));
   assert.equal(gated.merged.length, 0);
 
-  const bootstrap = harness({ candidate: { ...candidate, files: ["kernel/src/gate.ts"] }, mode: "bootstrap" });
-  assert.equal((await runCycle(bootstrap.cycleSpec, bootstrap.ports, bootstrap.opts)).outcome, "merged");
+  // bootstrap: even a clean organism change needs the human (or a human approval)
+  const bootstrap = harness({ candidate: candidate, mode: "bootstrap" });
+  const bootstrapRecord = await runCycle(bootstrap.cycleSpec, bootstrap.ports, bootstrap.opts);
+  assert.equal(bootstrapRecord.outcome, "escalated");
+  assert.deepEqual(bootstrapRecord.reasons, [
+    "bootstrap mode: auto-merge is off until the human flips to gated",
+  ]);
+  assert.equal(bootstrap.merged.length, 0);
 
+  // bootstrap: already-human paths still report the specific path violation first
   const license = harness({ candidate: { ...candidate, files: ["LICENSE"] }, mode: "bootstrap" });
   const licenseRecord = await runCycle(license.cycleSpec, license.ports, license.opts);
   assert.equal(licenseRecord.outcome, "escalated");

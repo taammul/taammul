@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { BenchVerdict } from "../../kernel/src/loop.ts";
 import { compareScorecards } from "./compare.ts";
+import { verifyHoldout } from "./holdout.ts";
 import { verifyNewCase } from "./newcase.ts";
 import type { LayerId, Scorecard } from "./types.ts";
 
@@ -48,6 +49,7 @@ async function runBenchInWorktree(worktreePath: string): Promise<Scorecard> {
 export async function benchVerdictForRepo(
   worktreePath: string,
   baselinePath: string,
+  opts: { holdoutDir?: string } = {},
 ): Promise<BenchVerdict> {
   const baseline = JSON.parse(readFileSync(baselinePath, "utf8")) as Scorecard;
   const card = await runBenchInWorktree(worktreePath);
@@ -55,6 +57,10 @@ export async function benchVerdictForRepo(
   const regressed = (layer: LayerId): boolean => regressions.some((r) => r.layer === layer);
   // Independent fail-before check: candidate test/bench cases must fail on the parent.
   const newCase = await verifyNewCase({ worktreePath, mainRoot: MAIN_ROOT });
+  const holdout = await verifyHoldout({
+    worktreePath,
+    ...(opts.holdoutDir !== undefined ? { holdoutDir: opts.holdoutDir } : {}),
+  });
   return {
     contractOk: card.layers.L1.ok && !regressed("L1"),
     deterministicOk: card.layers.L2.ok && !regressed("L2"),
@@ -62,7 +68,7 @@ export async function benchVerdictForRepo(
     newCaseOk: newCase.ok,
     liveRegression: regressed("L4"),
     perfRegression: regressed("L5"),
-    // Private holdout is not wired yet: cycles escalate to a human instead of auto-merging.
-    holdoutOk: null,
+    // true = holdout green, false = failed (reject), null = not configured (escalate).
+    holdoutOk: holdout.ok,
   };
 }

@@ -78,8 +78,15 @@ test("gated protected paths escalate to a human", () => {
   assert.equal(approved.action, "auto-merge");
 });
 
-test("bootstrap allows kernel changes but still escalates always-human paths", () => {
-  assert.equal(decideMerge(good({ mode: "bootstrap", files: ["kernel/src/gate.ts"] })).action, "auto-merge");
+test("bootstrap keeps auto-merge off; always-human paths escalate with their path reason", () => {
+  const kernel = decideMerge(good({ mode: "bootstrap", files: ["kernel/src/gate.ts"] }));
+  assert.equal(kernel.action, "human");
+  assert.deepEqual(kernel.reasons, ["bootstrap mode: auto-merge is off until the human flips to gated"]);
+  // a human-approved change may still proceed in bootstrap
+  assert.equal(
+    decideMerge(good({ mode: "bootstrap", files: ["kernel/src/gate.ts"], humanApproved: true })).action,
+    "auto-merge",
+  );
   const license = decideMerge(good({ mode: "bootstrap", files: ["LICENSE-NOCLAUDE.md"] }));
   assert.equal(license.action, "human");
   assert.ok(license.reasons.includes("path:LICENSE-NOCLAUDE.md"));
