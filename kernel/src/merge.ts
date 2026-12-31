@@ -1,0 +1,73 @@
+// Auto-merge decision (SPEC §5.3, CONSTITUTION §5). Pure: evidence in, action out.
+
+import type { Mode } from "./policy.ts";
+import { checkMerge } from "./protected.ts";
+
+export interface MergeEvidence {
+  mode: Mode;
+  files: readonly string[];
+  protectedPatterns: readonly string[];
+  humanApproved?: boolean | readonly string[];
+
+  // bench layers
+  contractOk: boolean;
+  deterministicOk: boolean;
+  manipulationOk: boolean;
+  newCaseOk: boolean;
+  liveRegression: boolean;
+  perfRegression: boolean;
+  /** false = failed (blocks); true = passed; null = not run (escalate) */
+  holdoutOk: boolean | null;
+
+  // process gates
+  budgetOk: boolean;
+  telemetryOk: boolean;
+  reviewerVerdict: "ship" | "findings";
+  reviewerFindings?: readonly string[];
+}
+
+export interface MergeDecision {
+  action: "auto-merge" | "human" | "reject";
+  reasons: string[];
+}
+
+export function decideMerge(evidence: MergeEvidence): MergeDecision {
+  const failures: string[] = [];
+
+  if (!evidence.contractOk) failures.push("contract layer failed");
+  if (!evidence.deterministicOk) failures.push("deterministic layer failed");
+  if (!evidence.manipulationOk) failures.push("manipulation layer failed");
+  if (!evidence.newCaseOk) failures.push("missing fail-before/pass-after case");
+  if (evidence.liveRegression) failures.push("live-model regression beyond noise");
+  if (evidence.perfRegression) failures.push("performance regression beyond noise");
+  if (evidence.holdoutOk === false) failures.push("holdout failed");
+  if (!evidence.budgetOk) failures.push("over budget");
+  if (!evidence.telemetryOk) failures.push("missing telemetry");
+  if (evidence.reviewerVerdict !== "ship") {
+    const findings = evidence.reviewerFindings?.filter((f) => f.trim() !== "") ?? [];
+    failures.push(
+      findings.length > 0 ? `reviewer findings unresolved: ${findings.join("; ")}` : "reviewer findings unresolved",
+    );
+  }
+
+  if (failures.length > 0) return { action: "reject", reasons: failures };
+
+  const pathCheck = checkMerge({
+    files: evidence.files,
+    mode: evidence.mode,
+    protectedPatterns: evidence.protectedPatterns,
+    ...(evidence.humanApproved !== undefined ? { humanApproved: evidence.humanApproved } : {}),
+  });
+  if (pathCheck.requiresHuman && !pathCheck.allowed) {
+    return {
+      action: "human",
+      reasons: [pathCheck.reason, ...pathCheck.violations.map((v) => `path:${v}`)],
+    };
+  }
+
+  if (evidence.holdoutOk === null) {
+    return { action: "human", reasons: ["holdout not run"] };
+  }
+
+  return { action: "auto-merge", reasons: [] };
+}
