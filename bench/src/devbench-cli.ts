@@ -1,13 +1,19 @@
-// Dev bench CLI: pnpm devbench [--arm taammul|opencode] [--model id]
+// Dev bench CLI: pnpm devbench [--arm taammul|opencode] [--model id] [--repeats N]
 //   [--instructions-file <file>]... [--drop-rule PROC-09]... [--baseline report.json]
 //   [--tasks-dir devbench/v1/tasks] [--no-write] [--json]
-// Default instructions = PROCESS.md + playbooks/lessons.md (all .md under playbooks/).
+// Default instructions = PROCESS.md + playbooks/**/*.md.
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { compareDevbench, loadDefaultInstructions, runDevbench, stripRuleFromInstructions } from "./devbench.ts";
-import { openCodeAgent, taammulCliAgent, type AgentUnderTest, type ExternalSuiteSummary } from "./external.ts";
+import {
+  compareDevbench,
+  loadDefaultInstructions,
+  runDevbench,
+  stripRuleFromInstructions,
+  type DevbenchSummary,
+} from "./devbench.ts";
+import { openCodeAgent, taammulCliAgent, type AgentUnderTest } from "./external.ts";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const args = process.argv.slice(2);
@@ -28,6 +34,8 @@ async function main(): Promise<void> {
   const arm = valueOf("--arm") ?? "taammul";
   const model = valueOf("--model") ?? process.env["TAAMMUL_EXTERNAL_MODEL"] ?? "opencode-go/deepseek-v4.1-flash";
   const tasksDir = valueOf("--tasks-dir") ?? join(root, "devbench", "v1", "tasks");
+  const repeatsArg = Number.parseInt(valueOf("--repeats") ?? "1", 10);
+  const repeats = Number.isFinite(repeatsArg) && repeatsArg > 0 ? repeatsArg : 1;
   const baselinePath = valueOf("--baseline");
   const cliDir = valueOf("--cli-dir");
   const brainDir = valueOf("--brain-dir");
@@ -49,7 +57,10 @@ async function main(): Promise<void> {
         })
       : openCodeAgent({ model, agent: valueOf("--agent") ?? "build" });
 
-  const summary = await runDevbench({ tasksDir, instructions, log: (line) => console.error(line) }, agent);
+  const summary = await runDevbench(
+    { tasksDir, instructions, repeats, log: (line) => console.error(line) },
+    agent,
+  );
 
   const report = {
     ts: new Date().toISOString(),
@@ -65,10 +76,10 @@ async function main(): Promise<void> {
     console.log(JSON.stringify(report, null, 2));
   } else {
     console.log(
-      `Devbench — ${summary.passed}/${summary.total} passed (${(summary.passRate * 100).toFixed(0)}%), ${summary.inputTokens + summary.cacheReadTokens + summary.cacheWriteTokens + summary.outputTokens} tokens, ${summary.toolCalls} tool calls, ${(summary.durationMs / 1000).toFixed(1)}s`,
+      `Devbench — mean pass rate ${(summary.meanPassRate * 100).toFixed(0)}% (${summary.totalTasks} tasks, ${summary.runs} runs), ${Math.round(summary.meanTokensPerRun)} tokens/run, ${summary.meanToolCalls.toFixed(1)} tools/run, ${(summary.meanDurationMs / 1000).toFixed(1)}s/run`,
     );
     for (const task of summary.tasks) {
-      if (!task.passed) console.log(`  FAIL ${task.taskId}: ${task.detail.slice(0, 200)}`);
+      console.log(`  ${task.taskId}: ${task.passedRuns}/${task.repeats} passed`);
     }
   }
 
@@ -81,9 +92,9 @@ async function main(): Promise<void> {
     console.error(`report: ${file}`);
   }
 
-  let exitCode = summary.passed === summary.total ? 0 : 1;
+  let exitCode = summary.tasks.every((task) => task.passRate >= 1) ? 0 : 1;
   if (baselinePath !== undefined) {
-    const baseline = JSON.parse(readFileSync(baselinePath, "utf8")) as { tasks: ExternalSuiteSummary["tasks"] } & ExternalSuiteSummary;
+    const baseline = JSON.parse(readFileSync(baselinePath, "utf8")) as DevbenchSummary;
     const comparison = compareDevbench(baseline, summary);
     if (!comparison.ok) {
       exitCode = 1;

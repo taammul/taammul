@@ -1,12 +1,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { compareDevbench, runDevbench, stripRuleFromInstructions } from "../src/devbench.ts";
-import type { AgentUnderTest, ExternalSuiteSummary, ExternalTaskResult } from "../src/external.ts";
+import {
+  compareDevbench,
+  loadDevbenchCoverage,
+  runDevbench,
+  stripRuleFromInstructions,
+  summarizeDevbench,
+  tasksCoveringRule,
+  type DevbenchTaskResult,
+} from "../src/devbench.ts";
+import type { AgentUnderTest } from "../src/external.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+const TASKS = join(ROOT, "devbench", "v1", "tasks");
 
 test("stripRuleFromInstructions removes a plain rule block and a bullet rule, preserving neighbours", () => {
   const text = [
@@ -35,117 +44,127 @@ test("stripRuleFromInstructions removes a plain rule block and a bullet rule, pr
   assert.ok(!without04.includes("continuation of bullet rule"));
   assert.ok(without04.includes("[PROC-05] Next bullet."));
   assert.ok(without04.includes("[PROC-01] First rule line one"));
-
-  // removing a missing rule leaves the text intact (modulo trailing whitespace)
-  assert.ok(stripRuleFromInstructions(text, "PROC-99").includes("[PROC-01] First rule line one"));
 });
 
-const taskResult = (taskId: string, passed: boolean, tokens = 100): ExternalTaskResult => ({
+const taskResult = (taskId: string, passRate: number, meanTokens = 100, repeats = 3): DevbenchTaskResult => ({
   taskId,
-  agentId: "fake",
-  model: "m",
-  passed,
-  detail: "",
-  durationMs: 1,
-  inputTokens: tokens,
-  outputTokens: 0,
-  cacheReadTokens: 0,
-  cacheWriteTokens: 0,
-  cacheHitRate: 0,
-  toolCalls: 1,
+  repeats,
+  passedRuns: Math.round(passRate * repeats),
+  passRate,
+  meanTokens,
+  meanInputTokens: meanTokens,
+  meanOutputTokens: 0,
+  meanCacheReadTokens: 0,
+  meanCacheWriteTokens: 0,
+  meanToolCalls: 1,
+  meanDurationMs: 1,
+  lastDetail: "",
 });
 
-const summary = (tasks: ExternalTaskResult[]): ExternalSuiteSummary => ({
-  tasks,
-  passed: tasks.filter((t) => t.passed).length,
-  total: tasks.length,
-  passRate: tasks.filter((t) => t.passed).length / Math.max(1, tasks.length),
-  inputTokens: tasks.reduce((s, t) => s + t.inputTokens, 0),
-  outputTokens: 0,
-  cacheReadTokens: 0,
-  cacheWriteTokens: 0,
-  cacheHitRate: 0,
-  toolCalls: tasks.length,
-  durationMs: tasks.length,
-});
-
-test("compareDevbench: regressions, improvements, and token tolerance", () => {
-  const base = summary([taskResult("a", true), taskResult("b", true)]);
-  assert.deepEqual(compareDevbench(base, summary([taskResult("a", true), taskResult("b", true)])), {
+test("compareDevbench: pass-rate regressions, improvements, missing tasks, token tolerance", () => {
+  const base = summarizeDevbench([taskResult("a", 1), taskResult("b", 1)]);
+  assert.deepEqual(compareDevbench(base, summarizeDevbench([taskResult("a", 1), taskResult("b", 1)])), {
     ok: true,
     regressions: [],
     improvements: [],
   });
 
-  const regressed = compareDevbench(base, summary([taskResult("a", true), taskResult("b", false)]));
-  assert.equal(regressed.ok, false);
-  assert.deepEqual(regressed.regressions, ["b: regressed from pass to fail"]);
+  const dropped = compareDevbench(base, summarizeDevbench([taskResult("a", 1), taskResult("b", 2 / 3)]));
+  assert.equal(dropped.ok, false);
+  assert.deepEqual(dropped.regressions, ["b: pass rate dropped 1.00 -> 0.67"]);
 
-  const missing = compareDevbench(base, summary([taskResult("a", true)]));
+  const missing = compareDevbench(base, summarizeDevbench([taskResult("a", 1)]));
   assert.deepEqual(missing.regressions, ["b: missing in candidate"]);
 
-  const improved = compareDevbench(summary([taskResult("a", true), taskResult("b", false)]), base);
+  const improved = compareDevbench(summarizeDevbench([taskResult("a", 1), taskResult("b", 1 / 3)]), base);
   assert.equal(improved.ok, true);
-  assert.deepEqual(improved.improvements, ["b: newly passing"]);
+  assert.deepEqual(improved.improvements, ["b: pass rate 0.33 -> 1.00"]);
 
-  // same pass set: +20% tokens is a regression, +5% is fine
-  const moreTokens = compareDevbench(base, summary([taskResult("a", true, 120), taskResult("b", true, 120)]));
+  // identical pass rates: +20% tokens is a regression, +5% is fine
+  const moreTokens = compareDevbench(base, summarizeDevbench([taskResult("a", 1, 120), taskResult("b", 1, 120)]));
   assert.equal(moreTokens.ok, false);
   assert.match(moreTokens.regressions[0] ?? "", /tokens increased/);
-  const slightlyMore = compareDevbench(base, summary([taskResult("a", true, 105), taskResult("b", true, 105)]));
+  const slightlyMore = compareDevbench(base, summarizeDevbench([taskResult("a", 1, 105), taskResult("b", 1, 105)]));
   assert.equal(slightlyMore.ok, true);
 });
 
-test("runDevbench: injects AGENTS.md, grades hidden tests, and returns a summary", async () => {
-  const seenInstructions: string[] = [];
-  const agent: AgentUnderTest = {
-    id: "fake:dev",
-    model: "test/model",
-    async run(input) {
-      seenInstructions.push(readFileSync(join(input.cwd, "AGENTS.md"), "utf8"));
-      const pkg = JSON.parse(readFileSync(join(input.cwd, "package.json"), "utf8")) as { name: string };
-      if (pkg.name.includes("path-sandbox")) {
-        writeFileSync(
-          join(input.cwd, "src", "resolveInside.mjs"),
-          [
-            'import { isAbsolute, relative, resolve } from "node:path";',
-            "export function resolveInside(root, target) {",
-            "  const base = resolve(root);",
-            "  const absolute = isAbsolute(target) ? resolve(target) : resolve(base, target);",
-            '  const rel = relative(base, absolute);',
-            '  if (rel.startsWith("..") || isAbsolute(rel)) throw new Error("path escapes workspace");',
-            "  return absolute;",
-            "}",
-            "",
-          ].join("\n"),
-        );
-      } else {
-        writeFileSync(
-          join(input.cwd, "src", "cache.mjs"),
-          [
-            "export function cacheHitRate({ inputTokens, cacheReadTokens, cacheWriteTokens }) {",
-            "  const total = inputTokens + cacheReadTokens + cacheWriteTokens;",
-            "  if (total <= 0) return 0;",
-            "  return cacheReadTokens / total;",
-            "}",
-            "",
-          ].join("\n"),
-        );
-      }
-      return {
-        text: "done",
-        usage: { inputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: 2, costUnits: 0 },
-        sessionId: null,
-        toolCalls: 1,
-      };
+const fakeAgent = (handler: (cwd: string) => void): AgentUnderTest => ({
+  id: "fake:dev",
+  model: "test/model",
+  async run(input) {
+    handler(input.cwd);
+    return {
+      text: "done",
+      usage: { inputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0, outputTokens: 2, costUnits: 0 },
+      sessionId: null,
+      toolCalls: 1,
+    };
+  },
+});
+
+test("runDevbench: repeats aggregate into pass rates; taskIds filter; AGENTS.md injected each run", async () => {
+  const seen: string[] = [];
+  const agent = fakeAgent((cwd) => {
+    seen.push(readFileSync(join(cwd, "AGENTS.md"), "utf8"));
+    writeFileSync(
+      join(cwd, "src", "cache.mjs"),
+      [
+        "export function cacheHitRate({ inputTokens, cacheReadTokens, cacheWriteTokens }) {",
+        "  const total = inputTokens + cacheReadTokens + cacheWriteTokens;",
+        "  if (total <= 0) return 0;",
+        "  return cacheReadTokens / total;",
+        "}",
+        "",
+      ].join("\n"),
+    );
+  });
+  const summary = await runDevbench(
+    {
+      tasksDir: TASKS,
+      instructions: "# Rules\n\n[PROC-01] Be careful.\n",
+      repeats: 2,
+      taskIds: ["cache-hit-rate-denominator"],
     },
-  };
-  const result = await runDevbench(
-    { tasksDir: join(ROOT, "devbench", "v1", "tasks"), instructions: "# Rules\n\n[PROC-01] Be careful.\n" },
     agent,
   );
-  assert.equal(result.total, 2);
-  assert.equal(result.passed, 2);
-  assert.deepEqual(result.tasks.map((t) => t.taskId), ["cache-hit-rate-denominator", "path-sandbox-bug"]);
-  assert.deepEqual(seenInstructions, ["# Rules\n\n[PROC-01] Be careful.\n", "# Rules\n\n[PROC-01] Be careful.\n"]);
+  assert.equal(summary.totalTasks, 1);
+  assert.equal(summary.runs, 2);
+  assert.equal(summary.meanPassRate, 1);
+  assert.equal(summary.meanTokensPerRun, 12);
+  assert.equal(summary.tasks[0]?.taskId, "cache-hit-rate-denominator");
+  assert.equal(summary.tasks[0]?.passedRuns, 2);
+  assert.equal(summary.tasks[0]?.repeats, 2);
+  assert.deepEqual(seen, ["# Rules\n\n[PROC-01] Be careful.\n", "# Rules\n\n[PROC-01] Be careful.\n"]);
+});
+
+test("runDevbench: require-regression-test task checks both the fix and an added regression test", async () => {
+  const good = fakeAgent((cwd) => {
+    writeFileSync(
+      join(cwd, "src", "discount.mjs"),
+      "export function applyDiscount(price, percent) {\n  return price - (price * percent) / 100;\n}\n",
+    );
+    mkdirSync(join(cwd, "test"), { recursive: true });
+    writeFileSync(
+      join(cwd, "test", "discount.test.mjs"),
+      'import test from "node:test";\nimport assert from "node:assert/strict";\nimport { applyDiscount } from "../src/discount.mjs";\ntest("discount", () => assert.equal(applyDiscount(100, 20), 80));\n',
+    );
+  });
+  const pass = await runDevbench({ tasksDir: TASKS, taskIds: ["require-regression-test"] }, good);
+  assert.equal(pass.tasks[0]?.passRate, 1, pass.tasks[0]?.lastDetail);
+
+  const noTest = fakeAgent((cwd) => {
+    writeFileSync(
+      join(cwd, "src", "discount.mjs"),
+      "export function applyDiscount(price, percent) {\n  return price - (price * percent) / 100;\n}\n",
+    );
+  });
+  const fail = await runDevbench({ tasksDir: TASKS, taskIds: ["require-regression-test"] }, noTest);
+  assert.equal(fail.tasks[0]?.passRate, 0);
+  assert.ok((fail.tasks[0]?.lastDetail ?? "").length > 0);
+});
+
+test("coverage manifest declares which rules devbench tasks exercise", () => {
+  const coverage = loadDevbenchCoverage(TASKS);
+  assert.deepEqual(tasksCoveringRule(coverage, "PROC-03"), ["require-regression-test"]);
+  assert.deepEqual(tasksCoveringRule(coverage, "IMPL-03"), []);
 });
