@@ -13,7 +13,7 @@ import { benchVerdictForRepo } from "../../bench/src/verdict.ts";
 import { runCycle, type CycleKind } from "../../kernel/src/loop.ts";
 import { buildRetro } from "../../kernel/src/retro.ts";
 import { parseMode, type Mode } from "../../kernel/src/policy.ts";
-import { parseProtectedPaths } from "../../kernel/src/protected.ts";
+import { parseProtectedPaths, parseRootPaths } from "../../kernel/src/protected.ts";
 import { makeRoleUsage, type RoleUsage } from "../../kernel/src/usage.ts";
 import { GitHubAppClient, loadGitHubAppConfig } from "./github-app.ts";
 import { createLocalPorts } from "./loop-ports.ts";
@@ -60,6 +60,7 @@ if (mode !== "bootstrap" && mode !== "gated") {
   process.exit(2);
 }
 const protectedPatterns = parseProtectedPaths(readFileSync(join(root, "kernel/protected-paths"), "utf8"));
+const rootPatterns = parseRootPaths(readFileSync(join(root, "kernel/root-of-trust-paths"), "utf8"));
 
 const worktreesDir = process.env["TAAMMUL_WORKTREES_DIR"] ?? join(root, ".taammul", "worktrees");
 const baselinePath = join(root, "ledger", "scorecards", "baseline.json");
@@ -125,6 +126,7 @@ const record = await runCycle(
   {
     mode,
     protectedPatterns,
+    rootPatterns,
     implementerFamily: implementerModel,
     ...(operatorUsage !== undefined ? { operatorUsage } : {}),
   },

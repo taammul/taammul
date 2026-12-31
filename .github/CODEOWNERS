@@ -1,9 +1,14 @@
-# Human-owned (protected) paths — see CONSTITUTION.md §2. CODEOWNERS applies to PRs;
-# organism changes under core/, docs, agents/, playbooks/, research/ need no code-owner review.
-/CONSTITUTION.md   @neorhapsody
-/kernel/           @neorhapsody
-/protocol/         @neorhapsody
-/bench/            @neorhapsody
-/ledger/           @neorhapsody
-/.github/          @neorhapsody
-/LICENSE*          @neorhapsody
+# Root of trust (CONSTITUTION §2) — human-only, see kernel/root-of-trust-paths.
+# Agent-reviewed protected paths (rest of kernel/, protocol/, bench/, ledger/) carry no
+# code-owner entry: they need the required approving review (independent reviewer agent) + CI.
+
+/CONSTITUTION.md          @neorhapsody
+/kernel/mode              @neorhapsody
+/kernel/protected-paths   @neorhapsody
+/kernel/root-of-trust-paths @neorhapsody
+/kernel/src/protected.ts  @neorhapsody
+/kernel/src/policy.ts     @neorhapsody
+/kernel/src/budget.ts     @neorhapsody
+/.github/                 @neorhapsody
+/bench/versions/          @neorhapsody
+/LICENSE*                 @neorhapsody

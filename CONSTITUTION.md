@@ -3,6 +3,10 @@
 Highest governing document. Every other document, workflow, and agent instruction answers to it.
 Human-owned: agents may propose amendments, never merge them.
 
+*Amended 2026-12-31 (human-approved): protected paths split into a human-only root of trust and
+agent-reviewed protected paths; an independent reviewer agent replaces the human as the required
+approver for the agent-reviewed tier.*
+
 ## 1. What Taammul is
 
 Taammul is a generic agent harness — a brain. Interfaces own capture, rendering, and OS consent;
@@ -19,28 +23,38 @@ Both loops: observe → propose → change in a worktree → measure → indepen
 
 ## 2. Kernel vs. organism
 
-Agents may rewrite the organism. Agents may never rewrite the kernel.
+Agents may rewrite the organism. Agents may never rewrite the root of trust.
 
-**Kernel (human-merge only, after baseline):**
-`CONSTITUTION.md`, `kernel/**`, `protocol/**`, `bench/**`, `ledger/**`, `.github/**`, `LICENSE*`.
+**Root of trust (human-only in every mode; `kernel/root-of-trust-paths`, CODEOWNERS @neorhapsody):**
+`CONSTITUTION.md`, `kernel/mode`, `kernel/protected-paths`, `kernel/root-of-trust-paths`,
+`kernel/src/protected.ts`, `kernel/src/policy.ts`, `kernel/src/budget.ts`, `.github/**`,
+`bench/versions/**` (frozen benchmark/holdout specs), `LICENSE*`, treasury/donation records, and the
+private holdout repository. These decide whether the reviewer itself is trustworthy, so an agent
+never approves changing them.
+
+**Agent-reviewed protected (independent reviewer approval + gates; auto-merge allowed in gated mode):**
+the rest of `kernel/**` (gate, loop, lint, quarantine, merge decision...), `protocol/**`,
+`bench/src/**`, `ledger/**`, `scripts/**`.
 
 **Organism (auto-mergeable under the gate):**
-`core/**`, `ARCHITECTURE.md`, `SPEC.md`, `PROCESS.md`, `playbooks/**`, `agents/**`, `research/**`,
-`README.md`.
+`core/**`, `devbench/**`, `ARCHITECTURE.md`, `SPEC.md`, `PROCESS.md`, `playbooks/**`, `agents/**`,
+`research/**`, `README.md`.
 
 The reviewer gate, the benchmark, the linter that polices instructions, the budget, and the
-treasury rules are kernel. A rule or agent cannot loosen the thing that judges it.
+treasury rules are protected. A rule or agent cannot loosen the thing that judges it. The
+independent reviewer agent must be a different model family from the author and never approves its
+own work; its APPROVE review counts as the required approving review on agent-reviewed PRs.
 
 ## 3. Power split
 
 | Human only (permanent) | One-time human (bootstrap) | Autonomous |
 |---|---|---|
-| Kernel, protocol, bench, ledger merges | Ratify constitution; scaffold; org/repo admin; branch protection | Triage, quarantine, vetting of external text |
+| Root-of-trust merges (constitution, mode, permissions, benchmark versions, treasury, holdout) | Ratify constitution; scaffold; org/repo admin; branch protection | Triage, quarantine, vetting of external text |
 | Promote `bench/proposed/` tasks into a frozen bench version | Donation page + fiscal host; fund plan; set caps | Feature proposals, prioritization, scoping |
 | Own and run the private holdout | Seed initial bench + holdout | Implementation, tests, bench cases, verify |
 | Treasury: accounts, plan tier, spend above per-cycle cap | Flip `kernel/mode` from `bootstrap` to `gated` | Deterministic + manipulation bench; quota-bounded live bench |
-| Credentials, secrets, token rotation | | Independent reviewer gate (different model family) |
-| Auto-merge policy, caps, thresholds, kill switch | | Auto-merge when all criteria pass; auto-revert on regression |
+| Credentials, secrets, token rotation | | Independent reviewer gate (different model family); approvals on agent-reviewed protected PRs |
+| Auto-merge policy, caps, thresholds, kill switch | | Auto-merge organism + agent-reviewed protected changes when all criteria pass; auto-revert on regression |
 | Repo admin, branch protection, bot permissions | | Docs/architecture updates in merged PRs |
 | Security incidents, abuse, legal | | Research experiments, write-ups, ledger entries |
 | Amendments to this document | | Publishing cycle reports, scorecards, changelogs |

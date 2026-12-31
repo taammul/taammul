@@ -18,6 +18,7 @@ import { DEFAULT_CAPS, type Mode } from "../src/policy.ts";
 import { makeRoleUsage, type RoleUsage } from "../src/usage.ts";
 
 const patterns = ["CONSTITUTION.md", "kernel/**", "protocol/**", "bench/**", "ledger/**", ".github/**", "LICENSE*"];
+const rootPatterns = ["CONSTITUTION.md", "kernel/mode", "LICENSE*", ".github/**", "bench/versions/**"];
 
 const spec: CycleSpec = { id: "c1", kind: "feature", title: "add version flag", source: "agent" };
 
@@ -120,6 +121,7 @@ function harness(over: HarnessOverrides = {}) {
   const opts: RunCycleOptions = {
     mode: over.mode ?? "gated",
     protectedPatterns: patterns,
+    rootPatterns,
     implementerFamily: "deepseek",
     ...(over.humanApproved !== undefined ? { humanApproved: over.humanApproved } : {}),
     ...(over.budget ? { budget: over.budget } : {}),
@@ -220,12 +222,18 @@ test("bench evidence gates: regression, missing new case, holdout", async () => 
   assert.deepEqual(noHoldout.calls.at(-1), "halt:escalated");
 });
 
-test("protected files escalate in gated mode; bootstrap keeps auto-merge off", async () => {
-  const gated = harness({ candidate: { ...candidate, files: ["kernel/src/gate.ts"] } });
+test("root-of-trust files escalate; agent-reviewed protected files merge under the reviewer gate; bootstrap stays off", async () => {
+  const gated = harness({ candidate: { ...candidate, files: [".github/workflows/ci.yml"] } });
   const gatedRecord = await runCycle(gated.cycleSpec, gated.ports, gated.opts);
   assert.equal(gatedRecord.outcome, "escalated");
-  assert.ok(gatedRecord.reasons.includes("path:kernel/src/gate.ts"));
+  assert.ok(gatedRecord.reasons.includes("path:.github/workflows/ci.yml"));
   assert.equal(gated.merged.length, 0);
+
+  // kernel code is agent-reviewed protected now: gates (incl. reviewer) pass -> auto-merge
+  const kernelCode = harness({ candidate: { ...candidate, files: ["kernel/src/gate.ts"] } });
+  const kernelRecord = await runCycle(kernelCode.cycleSpec, kernelCode.ports, kernelCode.opts);
+  assert.equal(kernelRecord.outcome, "merged");
+  assert.equal(kernelCode.merged.length, 1);
 
   // bootstrap: even a clean organism change needs the human (or a human approval)
   const bootstrap = harness({ candidate: candidate, mode: "bootstrap" });

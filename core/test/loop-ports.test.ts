@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BenchVerdict, CycleSpec } from "../../kernel/src/loop.ts";
@@ -128,7 +128,39 @@ test("escalation keeps the worktree for human review; main is untouched", async 
   }
 });
 
-test("gated protected paths escalate from a real diff", async () => {
+test("gated root-of-trust paths escalate from a real diff; agent-reviewed protected paths merge", async () => {
+  const fx = await repoFixture();
+  try {
+    const rootFile = ".github/workflows/ci.yml";
+    const ports = createLocalPorts({
+      repoRoot: fx.repo,
+      worktreesDir: fx.worktreesDir,
+      ledgerPath: join(fx.root, "ledger", "cycles.jsonl"),
+      implementer: async (wtPath) => {
+        await mkdir(join(wtPath, ".github", "workflows"), { recursive: true });
+        await writeFile(join(wtPath, rootFile), "name: x\n");
+      },
+      verify: async () => ({ ok: true, output: "ok" }),
+      bench: async () => goodBench,
+      reviewer: async () => ({ verdict: "ship", reviewerFamily: "kimi" }),
+    });
+
+    const record = await runCycle(spec, ports, {
+      mode: "gated",
+      protectedPatterns: ["bench.txt", "kernel/**", ".github/**"],
+      rootPatterns: [".github/**"],
+      implementerFamily: "deepseek",
+    });
+    assert.equal(record.outcome, "escalated");
+    assert.ok(record.reasons.includes(`path:${rootFile}`));
+    assert.equal(await exists(join(fx.repo, rootFile)), false);
+    assert.equal(await exists(join(fx.worktreesDir, "c1")), true, "kept for human review");
+  } finally {
+    await fx.cleanup();
+  }
+});
+
+test("gated agent-reviewed protected paths auto-merge once the cycle gates pass", async () => {
   const fx = await repoFixture();
   try {
     const ports = createLocalPorts({
@@ -136,18 +168,20 @@ test("gated protected paths escalate from a real diff", async () => {
       worktreesDir: fx.worktreesDir,
       ledgerPath: join(fx.root, "ledger", "cycles.jsonl"),
       implementer: async (wtPath) => {
-        await writeFile(join(wtPath, "bench.txt"), "kernel change\n");
+        await writeFile(join(wtPath, "kernel-change.txt"), "kernel change\n");
       },
       verify: async () => ({ ok: true, output: "ok" }),
       bench: async () => goodBench,
       reviewer: async () => ({ verdict: "ship", reviewerFamily: "kimi" }),
     });
-
-    const record = await runCycle(spec, ports, { mode: "gated", protectedPatterns: ["bench.txt", "kernel/**"], implementerFamily: "deepseek" });
-    assert.equal(record.outcome, "escalated");
-    assert.ok(record.reasons.includes("path:bench.txt"));
-    assert.equal(await exists(join(fx.repo, "bench.txt")), false);
-    assert.equal(await exists(join(fx.worktreesDir, "c1")), true, "kept for human review");
+    const record = await runCycle(spec, ports, {
+      mode: "gated",
+      protectedPatterns: ["kernel-change.txt", "kernel/**"],
+      rootPatterns: [".github/**"],
+      implementerFamily: "deepseek",
+    });
+    assert.equal(record.outcome, "merged");
+    assert.equal(await exists(join(fx.repo, "kernel-change.txt")), true);
   } finally {
     await fx.cleanup();
   }

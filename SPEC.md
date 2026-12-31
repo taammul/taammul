@@ -63,9 +63,12 @@ offered options; anything else is treated as `deny`. `risk` is `low | medium | h
 ### 3.1 Mode and protected paths
 
 - **K1.1** `kernel/mode` contains exactly `bootstrap` or `gated`; it is human-owned.
-- **K1.2** `kernel/protected-paths` lists protected globs; default set is in CONSTITUTION §2.
-- **K1.3** In `gated`, any change matching a protected path MUST NOT merge without human approval;
-  the loop's own merge credential lacks permission to do so (enforced by repo ruleset, not trust).
+- **K1.2** `kernel/protected-paths` lists protected globs (all protected paths);
+  `kernel/root-of-trust-paths` lists the human-only subset. Default sets are in CONSTITUTION §2.
+- **K1.3** In `gated`, a change matching a root-of-trust path MUST NOT merge without human approval;
+  a change matching an agent-reviewed protected path MUST have an APPROVE review from an
+  independent reviewer agent of a different model family, and the loop's merge credential still
+  lacks permission to bypass the repo ruleset (enforced by permissions, not trust).
 - **K1.4** In `bootstrap`, the loop may merge everything except the always-human paths
   (`kernel/mode`, `CONSTITUTION.md`, `LICENSE*`), dependency manifests, and secret files.
 
@@ -175,8 +178,10 @@ if any L1/L2/L3 failure:                 REJECT
 if new case does not fail-before/pass-after: REJECT
 if L4 or L5 regression beyond noise:     REJECT
 if over budget or missing telemetry:     REJECT
-if diff touches protected path:          HUMAN (unless mode=bootstrap)
+if diff touches root-of-trust path:      HUMAN (CODEOWNERS @neorhapsody)
 if mode=bootstrap:                       HUMAN (auto-merge turns on only in gated mode)
+if root-of-trust path touched:           HUMAN (CODEOWNERS @neorhapsody, every mode)
+(agent-reviewed protected paths need reviewer APPROVE, already required above)
 if reviewer findings unresolved:         REJECT
 if holdout fails:                        REJECT
 otherwise:                               AUTO-MERGE

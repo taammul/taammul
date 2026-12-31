@@ -42,7 +42,8 @@
     "lint:instructions": "node --import tsx scripts/lint-instructions.ts",
     "retro": "node --import tsx scripts/retro-report.ts",
     "devbench": "node --import tsx bench/src/devbench-cli.ts",
-    "ablate": "node --import tsx scripts/ablate.ts"
+    "ablate": "node --import tsx scripts/ablate.ts",
+    "review": "node --import tsx scripts/review-pr.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

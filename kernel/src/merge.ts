@@ -9,6 +9,8 @@ export interface MergeEvidence {
   files: readonly string[];
   /** Newly added files; a brand-new test file is a new case, not tampering. */
   addedFiles?: readonly string[];
+  /** Human-only root-of-trust patterns (kernel/root-of-trust-paths) */
+  rootPatterns?: readonly string[];
   protectedPatterns: readonly string[];
   humanApproved?: boolean | readonly string[];
 
@@ -70,6 +72,7 @@ export function decideMerge(evidence: MergeEvidence): MergeDecision {
     files: evidence.files,
     mode: evidence.mode,
     protectedPatterns: evidence.protectedPatterns,
+    ...(evidence.rootPatterns !== undefined ? { rootPatterns: evidence.rootPatterns } : {}),
     ...(evidence.humanApproved !== undefined ? { humanApproved: evidence.humanApproved } : {}),
   });
   if (pathCheck.requiresHuman && !pathCheck.allowed) {

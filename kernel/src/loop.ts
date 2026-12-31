@@ -109,8 +109,10 @@ export interface LoopPorts {
 
 export interface RunCycleOptions {
   mode: Mode;
-  /** Protected path globs; must be non-empty (K1.2). */
+  /** Agent-reviewed protected path globs; must be non-empty (K1.2). */
   protectedPatterns: readonly string[];
+  /** Human-only root-of-trust globs (kernel/root-of-trust-paths); default ALWAYS_HUMAN_PATTERNS. */
+  rootPatterns?: readonly string[];
   /** Trusted implementer model id/family from the composition root. */
   implementerFamily: string;
   budget?: BudgetGovernor;
@@ -279,6 +281,7 @@ export async function runCycle(
       files: candidate.files,
       ...(candidate.addedFiles !== undefined ? { addedFiles: candidate.addedFiles } : {}),
       protectedPatterns: opts.protectedPatterns,
+      ...(opts.rootPatterns !== undefined ? { rootPatterns: opts.rootPatterns } : {}),
       ...(opts.humanApproved !== undefined ? { humanApproved: opts.humanApproved } : {}),
       contractOk: bench.contractOk,
       deterministicOk: bench.deterministicOk,

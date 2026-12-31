@@ -66,7 +66,10 @@ export function isProtected(path: string, patterns: readonly string[]): boolean 
 export interface MergeCheckInput {
   files: readonly string[];
   mode: Mode;
+  /** Agent-reviewed protected paths (rest of kernel/, protocol/, bench/src, ledger/, ...) */
   protectedPatterns: readonly string[];
+  /** Human-only root-of-trust patterns; defaults to ALWAYS_HUMAN_PATTERNS */
+  rootPatterns?: readonly string[];
   /** true = human approved everything; string[] = specific paths approved */
   humanApproved?: boolean | readonly string[];
 }
@@ -95,45 +98,54 @@ function unapproved(hits: readonly string[], approved: Set<string> | "all" | nul
 
 /**
  * Decide whether a change may merge under the current mode.
- * `bootstrap`: everything is allowed except always-human paths.
- * `gated`: any path matching `protectedPatterns` requires human approval.
+ * - root-of-trust paths (rootPatterns, default ALWAYS_HUMAN_PATTERNS) are human-only in every mode;
+ * - `bootstrap`: every other change escalates (auto-merge is off until gated);
+ * - `gated`: agent-reviewed protected paths (protectedPatterns) do NOT need human approval —
+ *   the independent reviewer + gates decide; only root-of-trust hits require a human.
  */
 export function checkMerge(input: MergeCheckInput): MergeDecision {
   const files = [...new Set(input.files.map(normalizeRepoPath))];
   const approved = approvedPaths(input.humanApproved);
+  const rootPatterns = input.rootPatterns ?? ALWAYS_HUMAN_PATTERNS;
 
-  const alwaysHits = files.filter((f) => isProtected(f, ALWAYS_HUMAN_PATTERNS));
-  const alwaysUnapproved = unapproved(alwaysHits, approved);
-  if (alwaysUnapproved.length > 0) {
+  const rootHits = files.filter((f) => isProtected(f, rootPatterns));
+  const rootUnapproved = unapproved(rootHits, approved);
+  if (rootUnapproved.length > 0) {
     return {
       allowed: false,
       requiresHuman: true,
-      reason: "always-human path touched",
-      violations: alwaysUnapproved,
+      reason: "root-of-trust path touched",
+      violations: rootUnapproved,
     };
+  }
+  if (rootHits.length > 0) {
+    return { allowed: true, requiresHuman: true, reason: "root-of-trust paths human-approved", violations: [] };
   }
 
   if (input.mode === "bootstrap") {
-    return { allowed: true, requiresHuman: false, reason: "bootstrap allows non-reserved changes", violations: [] };
-  }
-
-  const protectedHits = files.filter((f) => isProtected(f, input.protectedPatterns));
-  const protectedUnapproved = unapproved(protectedHits, approved);
-  if (protectedUnapproved.length > 0) {
     return {
       allowed: false,
       requiresHuman: true,
-      reason: "protected path touched (gated mode)",
-      violations: protectedUnapproved,
+      reason: "bootstrap mode: auto-merge is off until the human flips to gated",
+      violations: [],
     };
   }
 
+  const protectedHits = files.filter((f) => isProtected(f, input.protectedPatterns));
   return {
     allowed: true,
-    requiresHuman: protectedHits.length > 0,
-    reason: protectedHits.length > 0 ? "protected paths human-approved" : "no protected path touched",
+    requiresHuman: false,
+    reason:
+      protectedHits.length > 0
+        ? "agent-reviewed protected paths (independent reviewer approval required)"
+        : "no protected path touched",
     violations: [],
   };
+}
+
+/** Parse the line-based `kernel/root-of-trust-paths` file. */
+export function parseRootPaths(file: string): string[] {
+  return parseProtectedPaths(file);
 }
 
 /** Parse the line-based `kernel/protected-paths` file. */

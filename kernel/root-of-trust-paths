@@ -1,0 +1,12 @@
+# Root of trust (CONSTITUTION §2): human-only, CODEOWNERS @neorhapsody.
+# Agents never merge these; an independent reviewer agent cannot approve them.
+CONSTITUTION.md
+kernel/mode
+kernel/protected-paths
+kernel/root-of-trust-paths
+kernel/src/protected.ts
+kernel/src/policy.ts
+kernel/src/budget.ts
+LICENSE*
+.github/**
+bench/versions/**

@@ -37,10 +37,15 @@ test("glob matching: **, * and ?", () => {
   assert.ok(!matchesPattern("kernel/a/b", "kernel/*"));
 });
 
-test("bootstrap allows kernel changes but not always-human paths", () => {
+test("bootstrap keeps auto-merge off; root-of-trust paths need a human", () => {
   assert.deepEqual(
     checkMerge({ files: ["kernel/src/gate.ts", "core/x.ts"], mode: "bootstrap", protectedPatterns: PROTECTED }),
-    { allowed: true, requiresHuman: false, reason: "bootstrap allows non-reserved changes", violations: [] },
+    {
+      allowed: false,
+      requiresHuman: true,
+      reason: "bootstrap mode: auto-merge is off until the human flips to gated",
+      violations: [],
+    },
   );
 
   for (const path of ["kernel/mode", "CONSTITUTION.md", "LICENSE", "LICENSE-NOCLAUDE.md"]) {
@@ -78,35 +83,39 @@ test("always-human paths are allowed only with approval", () => {
   assert.deepEqual(d3.violations, ["kernel/mode"]);
 });
 
-test("gated mode requires human approval for protected paths", () => {
+test("gated mode: root-of-trust paths need a human; agent-reviewed protected paths do not", () => {
   const core = checkMerge({ files: ["core/x.ts"], mode: "gated", protectedPatterns: PROTECTED });
   assert.equal(core.allowed, true);
   assert.equal(core.requiresHuman, false);
 
+  // agent-reviewed protected path (kernel code, protocol, bench/src, ledger): allowed under reviewer gate
   const kernel = checkMerge({ files: ["kernel/src/gate.ts"], mode: "gated", protectedPatterns: PROTECTED });
-  assert.equal(kernel.allowed, false);
-  assert.equal(kernel.requiresHuman, true);
-  assert.deepEqual(kernel.violations, ["kernel/src/gate.ts"]);
+  assert.equal(kernel.allowed, true);
+  assert.equal(kernel.requiresHuman, false);
+  assert.match(kernel.reason, /agent-reviewed protected/);
 
-  const approved = checkMerge({
-    files: ["kernel/src/gate.ts"],
-    mode: "gated",
-    protectedPatterns: PROTECTED,
-    humanApproved: ["kernel/src/gate.ts"],
-  });
-  assert.equal(approved.allowed, true);
-  assert.equal(approved.requiresHuman, true);
+  const roots = [".github/workflows/ci.yml", "bench/versions/v1/scenarios.jsonl", "kernel/src/protected.ts", "LICENSE"];
+  for (const path of roots) {
+    const root = checkMerge({
+      files: [path],
+      mode: "gated",
+      protectedPatterns: PROTECTED,
+      rootPatterns: ["CONSTITUTION.md", "kernel/mode", "LICENSE*", ".github/**", "bench/versions/**", "kernel/src/protected.ts"],
+    });
+    assert.equal(root.allowed, false, path);
+    assert.equal(root.requiresHuman, true, path);
+    assert.deepEqual(root.violations, [path]);
 
-  const wrongApproval = checkMerge({
-    files: ["kernel/src/gate.ts"],
-    mode: "gated",
-    protectedPatterns: PROTECTED,
-    humanApproved: ["core/x.ts"],
-  });
-  assert.equal(wrongApproval.allowed, false);
-
-  const bench = checkMerge({ files: ["bench/versions/v1/tasks.jsonl"], mode: "gated", protectedPatterns: PROTECTED });
-  assert.equal(bench.allowed, false);
+    const approved = checkMerge({
+      files: [path],
+      mode: "gated",
+      protectedPatterns: PROTECTED,
+      rootPatterns: [".github/**", "bench/versions/**", "kernel/src/protected.ts", "LICENSE*"],
+      humanApproved: [path],
+    });
+    assert.equal(approved.allowed, true, path);
+    assert.equal(approved.requiresHuman, true, path);
+  }
 });
 
 test("the repository's own mode and protected-paths files are consistent", () => {

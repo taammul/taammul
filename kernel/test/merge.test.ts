@@ -69,13 +69,27 @@ test("reviewer findings are carried into the rejection", () => {
   assert.match(decision.reasons[0] ?? "", /missing test; stale doc/);
 });
 
-test("gated protected paths escalate to a human", () => {
-  const decision = decideMerge(good({ files: ["kernel/src/gate.ts", "README.md"] }));
+test("gated root-of-trust paths escalate to a human; agent-reviewed protected paths auto-merge", () => {
+  const ROOT = ["CONSTITUTION.md", "kernel/mode", "LICENSE*", ".github/**", "bench/versions/**"];
+  const decision = decideMerge(
+    good({ files: [".github/workflows/ci.yml", "README.md"], rootPatterns: ROOT }),
+  );
   assert.equal(decision.action, "human");
-  assert.deepEqual(decision.reasons, ["protected path touched (gated mode)", "path:kernel/src/gate.ts"]);
+  assert.deepEqual(decision.reasons, ["root-of-trust path touched", "path:.github/workflows/ci.yml"]);
 
-  const approved = decideMerge(good({ files: ["kernel/src/gate.ts"], humanApproved: ["kernel/src/gate.ts"] }));
+  const approved = decideMerge(
+    good({ files: [".github/workflows/ci.yml"], rootPatterns: ROOT, humanApproved: [".github/workflows/ci.yml"] }),
+  );
   assert.equal(approved.action, "auto-merge");
+
+  // agent-reviewed protected code needs the reviewer verdict (already good()) but not a human
+  const kernelCode = decideMerge(good({ files: ["kernel/src/gate.ts", "protocol/src/messages.ts"] }));
+  assert.equal(kernelCode.action, "auto-merge");
+  // ...and reviewer findings still reject it
+  const kernelFindings = decideMerge(
+    good({ files: ["kernel/src/gate.ts"], reviewerVerdict: "findings", reviewerFindings: ["gate invariant broken"] }),
+  );
+  assert.equal(kernelFindings.action, "reject");
 });
 
 test("bootstrap keeps auto-merge off; always-human paths escalate with their path reason", () => {
