@@ -14,7 +14,9 @@ import { runCycle, type CycleKind } from "../../kernel/src/loop.ts";
 import { parseMode, type Mode } from "../../kernel/src/policy.ts";
 import { parseProtectedPaths } from "../../kernel/src/protected.ts";
 import { makeRoleUsage, type RoleUsage } from "../../kernel/src/usage.ts";
+import { GitHubAppClient, loadGitHubAppConfig } from "./github-app.ts";
 import { createLocalPorts } from "./loop-ports.ts";
+import { GitHubPrFlow } from "./pr-flow.ts";
 import {
   createOpenCodeImplementer,
   createOpenCodeReviewer,
@@ -85,6 +87,19 @@ if (operatorSessionId !== undefined && operatorSessionId.trim() !== "") {
   }
 }
 
+// GitHub App PR flow (optional): configured in ~/.taammul/github.json, key in
+// ~/.taammul/secrets/app.pem. When present, merges/escalations go through PRs.
+const githubConfig = loadGitHubAppConfig();
+const prFlow =
+  githubConfig === null
+    ? undefined
+    : new GitHubPrFlow({ client: new GitHubAppClient(githubConfig), log });
+if (githubConfig !== null) {
+  log(`[github] PR flow enabled via app ${githubConfig.appId} (${githubConfig.owner}/${githubConfig.repo})`);
+} else {
+  log("[github] no ~/.taammul/github.json config; local merge mode");
+}
+
 const ports = createLocalPorts({
   repoRoot: root,
   worktreesDir,
@@ -92,6 +107,7 @@ const ports = createLocalPorts({
   ledgerPath: join(root, "ledger", "cycles.jsonl"),
   implementer: createOpenCodeImplementer({ model: implementerModel, log }),
   reviewer: createOpenCodeReviewer({ model: reviewerModel, log }),
+  ...(prFlow !== undefined ? { prFlow } : {}),
   bench: (repoPath, candidate) => {
     if (candidate.baseSha === undefined || candidate.baseSha === "") {
       return Promise.reject(new Error("candidate is missing trusted baseSha"));

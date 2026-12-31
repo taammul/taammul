@@ -18,6 +18,7 @@ import type {
 } from "../../kernel/src/loop.ts";
 import type { RoleUsage } from "../../kernel/src/usage.ts";
 import { git, WorktreeManager, type Worktree, type WorktreeAuthor } from "./git.ts";
+import type { GitHubPrFlow } from "./pr-flow.ts";
 
 const execFileAsync = promisify(execFile);
 const OUTPUT_TAIL = 2000;
@@ -65,6 +66,8 @@ export interface LocalPortsConfig {
   ledgerPath?: string;
   /** Keep an escalated worktree (and branch) for human review. Default true. */
   keepEscalatedWorktree?: boolean;
+  /** When set, merges/escalations/reverts go through PRs using the GitHub App bot. */
+  prFlow?: GitHubPrFlow;
   log?: (line: string) => void;
 }
 
@@ -153,7 +156,19 @@ export function createLocalPorts(config: LocalPortsConfig): LoopPorts {
 
     async merge(candidate: Candidate): Promise<void> {
       if (!worktree) throw new Error("no active worktree");
-      // Local merge only. Pushing waits until the ratchet proves main is still green.
+      if (config.prFlow !== undefined) {
+        const result = await config.prFlow.mergeViaPullRequest(
+          worktree.path,
+          config.repoRoot,
+          worktree.branch,
+          `taammul: ${candidate.title} (${candidate.id})`,
+          `Cycle: ${candidate.id}\n\nChanged files: ${candidate.files.join(", ") || "(none)"}\n\nMerged via the GitHub App bot after verify, bench, review, new-case and holdout checks.`,
+        );
+        lastMergeSha = result.mergeSha;
+        log(`[cycle ${candidate.id}] merged PR #${result.prNumber}: ${result.prUrl}`);
+        await cleanup(true);
+        return;
+      }
       lastMergeSha = await manager.merge(worktree, `taammul: merge cycle ${candidate.id}`);
       await cleanup(true);
     },
@@ -165,19 +180,45 @@ export function createLocalPorts(config: LocalPortsConfig): LoopPorts {
       if (failures.length > 0) {
         return { ok: false, detail: `post-merge bench regression: ${failures.join(", ")}` };
       }
-      if (config.push) await git(config.repoRoot, ["push", "origin", "HEAD"]);
+      if (config.prFlow === undefined && config.push) await git(config.repoRoot, ["push", "origin", "HEAD"]);
       return { ok: true };
     },
 
-    async revert(_candidate: Candidate, _reasons: readonly string[]): Promise<void> {
+    async revert(candidate: Candidate, reasons: readonly string[]): Promise<void> {
       if (!lastMergeSha) throw new Error("no merge commit to revert");
+      if (config.prFlow !== undefined) {
+        const result = await config.prFlow.revertViaPullRequest(
+          config.repoRoot,
+          lastMergeSha,
+          `taammul: revert cycle ${candidate.id}`,
+          `Post-merge ratchet failed for cycle ${candidate.id}:\n- ${reasons.join("\n- ")}`,
+        );
+        lastMergeSha = null;
+        log(`[cycle ${candidate.id}] reverted via PR #${result.prNumber}: ${result.prUrl}`);
+        return;
+      }
       await manager.revert(lastMergeSha);
       lastMergeSha = null;
       if (config.push) await git(config.repoRoot, ["push", "origin", "HEAD"]);
     },
 
-    async halt(spec: CycleSpec, _candidate, outcome, reasons): Promise<void> {
+    async halt(spec: CycleSpec, candidate, outcome, reasons): Promise<void> {
       log(`[cycle ${spec.id}] ${outcome}: ${reasons.join("; ")}`);
+      if (outcome === "escalated" && config.prFlow !== undefined && worktree !== null && candidate !== null) {
+        try {
+          const pr = await config.prFlow.openForReview(
+            worktree.path,
+            worktree.branch,
+            `taammul: ${spec.title} (${spec.id})`,
+            `Cycle: ${spec.id} (escalated to human)\n\nReasons:\n- ${reasons.join("\n- ")}\n\nChanged files: ${candidate.files.join(", ") || "(none)"}`,
+          );
+          log(`[cycle ${spec.id}] PR #${pr.number} opened for human review: ${pr.htmlUrl}`);
+          await cleanup(true);
+          return;
+        } catch (err) {
+          log(`[cycle ${spec.id}] PR open failed: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
       if (outcome === "escalated" && (config.keepEscalatedWorktree ?? true)) {
         log(`[cycle ${spec.id}] worktree kept for human review: ${worktree?.path ?? "(none)"}`);
         return;
