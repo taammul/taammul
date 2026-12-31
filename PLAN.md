@@ -1,6 +1,6 @@
 # Taammul — Plan
 
-Current mode: **bootstrap** (`kernel/mode`). Baseline not yet reached.
+Current mode: **gated** — flipped by the human owner on 2026-12-31 after the pre-gate checklist was complete. Auto-merge is now enabled for organism changes that pass every gate; protected paths remain human-only (the cycle bot is a non-admin collaborator and cannot bypass branch protection/CODEOWNERS).
 
 ## Phase 0 — Bootstrap (now)
 
@@ -29,7 +29,7 @@ Goal: everything the gate needs to exist, built by the developer agent with the 
       non-admins, code-owner review on protected paths; admin bypass while pre-gated)
 - [ ] PR-only bot account/token + loop runner through PR flow (needs a separate machine identity)
 - [x] Private holdout seeded (human-owned repo `taammul/holdout`, local `~/.taammul/holdout`)
-- [ ] Human flips `kernel/mode` → `gated`
+- [x] Human flips `kernel/mode` → `gated` (2026-12-31)
 
 Baseline = all boxes checked and CONSTITUTION §4 criteria (1)–(7) satisfied.
 
