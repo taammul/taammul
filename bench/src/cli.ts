@@ -44,13 +44,17 @@ async function main(): Promise<void> {
     return index >= 0 ? args[index + 1] : undefined;
   };
 
+  const live = has("--live");
+  const liveModel =
+    valueOf("--live-model") ?? process.env["TAAMMUL_LIVE_MODEL"] ?? "opencode-go/deepseek-v4.1-flash";
   const card = await runBench({
     repoRoot: root,
     meta: {
       commit: gitCommit(),
       instructionRev: instructionRevision(root),
-      modelSnapshot: process.env["TAAMMUL_MODEL_SNAPSHOT"] ?? "scripted-only",
+      modelSnapshot: live ? liveModel : (process.env["TAAMMUL_MODEL_SNAPSHOT"] ?? "scripted-only"),
     },
+    ...(live ? { live: { model: liveModel } } : {}),
   });
 
   if (has("--json")) {

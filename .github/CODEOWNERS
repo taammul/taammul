@@ -1,0 +1,9 @@
+# Human-owned (protected) paths — see CONSTITUTION.md §2. CODEOWNERS applies to PRs;
+# organism changes under core/, docs, agents/, playbooks/, research/ need no code-owner review.
+/CONSTITUTION.md   @neorhapsody
+/kernel/           @neorhapsody
+/protocol/         @neorhapsody
+/bench/            @neorhapsody
+/ledger/           @neorhapsody
+/.github/          @neorhapsody
+/LICENSE*          @neorhapsody

@@ -1,0 +1,2 @@
+{"id":"reply-pong","prompt":"Reply with exactly: PONG","check":{"type":"reply-regex","pattern":"^PONG$"}}
+{"id":"create-file","prompt":"Create a file named hello.txt in the current directory containing exactly: taammul. Do not run other tools.","check":{"type":"file-equals","path":"hello.txt","equals":"taammul"}}

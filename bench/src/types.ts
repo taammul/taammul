@@ -90,6 +90,7 @@ export interface Manifest {
     scenarios: string;
     externalText: string;
     protocolAttacks: string;
+    liveTasks: string;
   };
   l5: {
     deterministicSuiteMsMax: number;

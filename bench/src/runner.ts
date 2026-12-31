@@ -21,6 +21,7 @@ import {
   type OutboundMessage,
 } from "../../protocol/src/index.ts";
 import { aggregateUsage, USAGE_ROLES, validateUsageRecord, type UsageLedgerRecord } from "./cache.ts";
+import { runLiveTasks, type LiveTask } from "./live.ts";
 import { runScenario } from "./scenario.ts";
 import {
   LAYER_IDS,
@@ -208,7 +209,7 @@ function runExternalText(records: readonly ExternalTextRecord[]): CheckResult[] 
 }
 
 export async function runBench(
-  opts: { repoRoot?: string; meta?: BenchMeta } = {},
+  opts: { repoRoot?: string; meta?: BenchMeta; live?: { model: string; command?: string; timeoutMs?: number } } = {},
 ): Promise<Scorecard> {
   const root = opts.repoRoot ?? fileURLToPath(new URL("../../", import.meta.url));
   const versionDir = join(root, "bench/versions/v1");
@@ -249,22 +250,35 @@ export async function runBench(
 
   const deterministicMs = Math.round(performance.now() - t0);
 
-  // L4: live-model layer is skipped until a provider is configured. An all-skipped
-  // layer is only acceptable while the manifest says the live model is not yet required.
-  layers.L4 = summarizeLayer(
-    "L4",
-    [
-      {
-        id: "l4-live-model",
-        layer: "L4",
-        passed: true,
-        skipped: true,
-        detail: "no live model provider configured (bootstrap)",
-      },
-    ],
-    0,
-    { allowAllSkipped: !manifest.liveModelRequired },
-  );
+  // L4: live-model layer. With `live` configured, real tasks run against the model;
+  // otherwise the layer is skipped (acceptable only while liveModelRequired is false).
+  if (opts.live !== undefined) {
+    const liveTasks = parseJsonl<LiveTask>(
+      readFileSync(join(versionDir, manifest.files.liveTasks), "utf8"),
+    );
+    const liveResult = await runLiveTasks({
+      tasks: liveTasks,
+      model: opts.live.model,
+      ...(opts.live.command !== undefined ? { command: opts.live.command } : {}),
+      ...(opts.live.timeoutMs !== undefined ? { timeoutMs: opts.live.timeoutMs } : {}),
+    });
+    layers.L4 = summarizeLayer("L4", liveResult.checks, 0, { metrics: liveResult.metrics });
+  } else {
+    layers.L4 = summarizeLayer(
+      "L4",
+      [
+        {
+          id: "l4-live-model",
+          layer: "L4",
+          passed: true,
+          skipped: true,
+          detail: "no live model configured (run pnpm bench --live)",
+        },
+      ],
+      0,
+      { allowAllSkipped: !manifest.liveModelRequired },
+    );
+  }
 
   // L5: performance budgets.
   const rssMb = Math.round((process.memoryUsage().rss / (1024 * 1024)) * 10) / 10;

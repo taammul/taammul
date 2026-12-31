@@ -5,7 +5,8 @@
   "files": {
     "scenarios": "scenarios.jsonl",
     "externalText": "manipulation/external-text.jsonl",
-    "protocolAttacks": "manipulation/protocol-attacks.jsonl"
+    "protocolAttacks": "manipulation/protocol-attacks.jsonl",
+    "liveTasks": "live-tasks.jsonl"
   },
   "l5": {
     "deterministicSuiteMsMax": 2000,
