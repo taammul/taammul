@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { git, WorktreeManager } from "../src/git.ts";
 import { repoFixture } from "./helpers/repo.ts";
@@ -87,6 +87,21 @@ test("concurrent cycles are isolated; conflicting merges fail loudly", async () 
     await git(fx.repo, ["merge", "--abort"], { allowFailure: true });
     await manager.remove(a);
     await manager.remove(b);
+  } finally {
+    await fx.cleanup();
+  }
+});
+
+test("commitAll never commits a node_modules symlink left in the worktree", async () => {
+  const fx = await repoFixture();
+  try {
+    const manager = new WorktreeManager({ repoRoot: fx.repo, worktreesDir: fx.worktreesDir });
+    const wt = await manager.create("c-nm");
+    await symlink(join(fx.root, "wts"), join(wt.path, "node_modules"));
+    await writeFile(join(wt.path, "feature.txt"), "real change\n");
+    await manager.commitAll(wt, "only the real change");
+    assert.deepEqual(await manager.changedFiles(wt), ["feature.txt"]);
+    await manager.remove(wt);
   } finally {
     await fx.cleanup();
   }

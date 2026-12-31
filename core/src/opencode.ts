@@ -97,6 +97,9 @@ export async function runOpenCode(opts: RunOpenCodeOptions): Promise<OpenCodeRes
   try {
     const { stdout, stderr } = await execFileAsync(opts.command ?? "opencode", args, {
       cwd: opts.cwd,
+      // The opencode CLI resolves its project directory from PWD; execFile changes
+      // the real cwd but not PWD, so a worktree run would edit the main checkout.
+      env: { ...process.env, PWD: opts.cwd },
       timeout: timeoutMs,
       maxBuffer: 128 * 1024 * 1024,
       killSignal: "SIGKILL",

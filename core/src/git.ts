@@ -94,6 +94,10 @@ export class WorktreeManager {
   /** Stage and commit everything in the worktree; fails when there are no changes. */
   async commitAll(worktree: Worktree, message: string): Promise<void> {
     await git(worktree.path, ["add", "-A"]);
+    // Never commit dependencies or the harness-provided node_modules symlink.
+    await git(worktree.path, ["rm", "-r", "--cached", "-q", "--ignore-unmatch", "node_modules"], {
+      allowFailure: true,
+    });
     const staged = await git(worktree.path, ["diff", "--cached", "--quiet"], { allowFailure: true });
     if (staged.exitCode === 0) throw new Error("implementer produced no changes");
     await git(worktree.path, [...this.#identityArgs(), "commit", "-m", message]);

@@ -55,13 +55,20 @@ export function isForbiddenProvider(id: string): boolean {
   return FORBIDDEN_PROVIDER_PATTERN.test(id.trim().toLowerCase());
 }
 
+const GENERIC_FAMILY_TOKENS = new Set([
+  "opencode", "anthropic", "openai", "google",
+  "flash", "pro", "max", "mini", "fast", "lite", "turbo", "plus", "ultra", "air",
+  "chat", "preview", "latest", "beta", "alpha", "instruct", "reasoning", "thinking",
+  "high", "medium", "low", "free",
+]);
+
 function familyTokens(id: string): Set<string> {
   return new Set(
     id
       .trim()
       .toLowerCase()
       .split(/[^a-z0-9]+/)
-      .filter((token) => token.length >= 3 && !/\d/.test(token)),
+      .filter((token) => token.length >= 3 && !/\d/.test(token) && !GENERIC_FAMILY_TOKENS.has(token)),
   );
 }
 

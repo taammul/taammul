@@ -30,6 +30,10 @@ test("sameModelFamily is conservative and normalizes ids", () => {
   assert.equal(sameModelFamily("muse", "muse/ember-1.1"), true);
   assert.equal(sameModelFamily("kimi", "kimi/k3.2-flash"), true);
   assert.equal(sameModelFamily("deepseek", "kimi/k3.2-flash"), false);
+  // real ids: shared provider ("opencode") and modifier ("flash") must not count as family
+  assert.equal(sameModelFamily("opencode-go/deepseek-v4.1-flash", "opencode-go/kimi-k3.2-flash"), false);
+  assert.equal(sameModelFamily("opencode-go/deepseek-v4.1-flash", "opencode-go/deepseek-v4-pro"), true);
+  assert.equal(sameModelFamily("opencode-go/glm-5.3", "opencode-go/glm-5.4"), true);
   assert.equal(sameModelFamily("deepseek", "muse/ember-1.1"), false);
   // unknown/empty ids compare as the same family => escalate rather than auto-merge
   assert.equal(sameModelFamily("", "kimi"), true);
