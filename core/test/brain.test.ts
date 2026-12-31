@@ -535,7 +535,8 @@ test("turn.cancel while awaiting permission emits permission.cancel(cancelled)",
   const cancel = await until(() => events.find((e) => e.type === "permission.cancel"));
   assert.equal(cancel.reason, "cancelled");
   assert.equal(cancel.requestId, req.requestId);
-  await until(() => events.find((e) => e.type === "turn.completed"));
+  const completed = await until(() => events.find((e) => e.type === "turn.completed"));
+  assert.ok(events.indexOf(cancel) < events.indexOf(completed), "consent card must be withdrawn before turn.completed");
   await until(() => isIdle(events.at(-1)));
 });
 

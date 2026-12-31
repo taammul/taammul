@@ -172,6 +172,11 @@ export function attachBrain(channel: BrainChannel, opts: BrainOptions): BrainCon
       };
     }
 
+    // No consent card may outlive its turn: withdraw any leftover asks first (P7).
+    for (const ask of [...pendingAsks.values()]) {
+      if (ask.turnId === turnId) ask.cancel("turn_ended");
+    }
+
     if (result.text !== "") send({ v: 0, type: "turn.delta", turnId, text: result.text });
     if (result.reason === "error" && result.error !== undefined) {
       const exhausted = result.error === "budget_exhausted";
@@ -185,9 +190,6 @@ export function attachBrain(channel: BrainChannel, opts: BrainOptions): BrainCon
     }
     send({ v: 0, type: "turn.completed", turnId, reason: result.reason });
 
-    for (const ask of [...pendingAsks.values()]) {
-      if (ask.turnId === turnId) ask.cancel("turn_ended");
-    }
     gate.revokeTurn(turnId);
     active = null;
     syncState();

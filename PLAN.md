@@ -19,6 +19,7 @@ Goal: everything the gate needs to exist, built by the developer agent with the 
       protocol attacks + quarantine classifier, L5 provisional budgets; runner, compare, CLI
 - [x] Scorecard on `main`, repeatable and green; baseline recorded (`ledger/scorecards/baseline.json`)
 - [ ] L4 live-model task set + provider adapter (blocked on opencode-go wiring)
+- [ ] Tool-call telemetry (`toolCalls` in CycleRecord) — deferred, must land before gated
 - [ ] Implementer + independent reviewer wired to models; first real cycle end to end
 - [ ] Rollback drill: bad change caught by bench and auto-reverted
 - [ ] Repo admin armed: branch protection, CODEOWNERS, protected-path ruleset, bot with PR-only

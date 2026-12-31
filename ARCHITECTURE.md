@@ -75,8 +75,9 @@ messages (newline-delimited JSON for stdio; text frames for WS). Interfaces tran
 own native protocols (e.g. ACP) to this one inside their own repository.
 
 Messages in v0: `hello`, `input`, `turn.cancel`, `permission.response` (interface → brain);
-`hello.ok`, `state`, `turn.started`, `turn.delta`, `permission.request`, `turn.completed`, `error`
-(brain → interface). Normative definitions in SPEC §2.
+`hello.ok`, `state`, `turn.started`, `turn.delta`, `permission.request`, `permission.cancel`,
+`turn.completed`, `error` (brain → interface). `permission.cancel` withdraws a pending consent
+(cancelled / timeout / turn_ended). Normative definitions in SPEC §2.
 
 ## 5. Core (organism)
 

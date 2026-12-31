@@ -68,6 +68,13 @@ export interface CycleRecord {
   durationMs: number;
   requests: number;
   tokens: number;
+  costUnits: number;
+  reviewRounds: number;
+  findingCategories: string[];
+  humanTouches: number;
+  reverted: boolean;
+  /** Tool-call telemetry is not instrumented yet (bootstrap); recorded as null. */
+  toolCalls: number | null;
 }
 
 export interface LoopPorts {
@@ -124,6 +131,7 @@ export async function runCycle(
     reasons: readonly string[],
     candidate?: Candidate,
     reviewerFamily?: string,
+    review?: ReviewVerdict,
   ): CycleRecord => {
     const endedMs = Date.now();
     const entry: CycleRecord = {
@@ -140,6 +148,17 @@ export async function runCycle(
       durationMs: endedMs - startedMs,
       requests: budget.cycleRequests,
       tokens: budget.cycleTokens,
+      costUnits: budget.cycleSpend,
+      reviewRounds: review ? 1 : 0,
+      findingCategories:
+        review?.verdict === "findings"
+          ? review.findings && review.findings.length > 0
+            ? [...review.findings]
+            : ["reviewer_findings"]
+          : [],
+      humanTouches: outcome === "escalated" ? 1 : 0,
+      reverted: outcome === "reverted",
+      toolCalls: null,
     };
     ports.ledger?.(entry);
     return entry;
@@ -215,7 +234,7 @@ export async function runCycle(
     if (sameModelFamily(opts.implementerFamily, review.reviewerFamily)) {
       const reasons = ["reviewer family matches implementer (K5.1)"];
       await ports.halt(spec, candidate, "escalated", reasons);
-      return record("escalated", reasons, candidate, review.reviewerFamily);
+      return record("escalated", reasons, candidate, review.reviewerFamily, review);
     }
 
     // 6. Decision.
@@ -243,7 +262,7 @@ export async function runCycle(
     }
     if (decision.action === "reject") {
       await ports.halt(spec, candidate, "rejected", decision.reasons);
-      return record("rejected", decision.reasons, candidate, review.reviewerFamily);
+      return record("rejected", decision.reasons, candidate, review.reviewerFamily, review);
     }
 
     // 7. Merge, then the post-merge ratchet on the merged repo (K4.2, §5.3).
@@ -252,7 +271,7 @@ export async function runCycle(
     } catch (err) {
       const reasons = [`merge error: ${message(err)}`];
       await ports.halt(spec, candidate, "error", reasons);
-      return record("error", reasons, candidate, review.reviewerFamily);
+      return record("error", reasons, candidate, review.reviewerFamily, review);
     }
 
     let ratchet: RatchetResult;
@@ -272,12 +291,12 @@ export async function runCycle(
         // A failed auto-revert leaves a regressed merge in place: escalate to a human.
         reasons.push(`revert error: ${message(err)}`);
         await ports.halt(spec, candidate, "escalated", reasons);
-        return record("escalated", reasons, candidate, review.reviewerFamily);
+        return record("escalated", reasons, candidate, review.reviewerFamily, review);
       }
-      return record("reverted", reasons, candidate, review.reviewerFamily);
+      return record("reverted", reasons, candidate, review.reviewerFamily, review);
     }
 
-    return record("merged", decision.reasons, candidate, review.reviewerFamily);
+    return record("merged", decision.reasons, candidate, review.reviewerFamily, review);
   } finally {
     try {
       budget.endCycle();

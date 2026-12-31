@@ -34,6 +34,7 @@ Interface → brain messages carry `id`; brain replies/events MAY carry `replyTo
 | `turn.started` | B→I | `turnId` | Turn began |
 | `turn.delta` | B→I | `turnId`, `text` | Streamed output increment |
 | `permission.request` | B→I | `requestId`, `turnId`, `tool`, `risk`, `summary`, `options` | Consent requested |
+| `permission.cancel` | B→I | `requestId`, `turnId`, `reason: "cancelled" \| "timeout" \| "turn_ended"` | Consent withdrawn; the interface must dismiss the card and the pending action is denied |
 | `turn.completed` | B→I | `turnId`, `reason: "completed" \| "cancelled" \| "error"` | Turn ended |
 | `error` | B→I | `code`, `message`, `fatal?` | Protocol or runtime error |
 
@@ -52,6 +53,9 @@ offered options; anything else is treated as `deny`. `risk` is `low | medium | h
 - **P5** `permission.request` for one action is single-use; a grant covers only the exact tool call
   described by its `requestId`.
 - **P6** All brain-emitted text for a turn is delivered before `turn.completed` for that turn.
+- **P7** A pending consent is withdrawn with `permission.cancel` when it is aborted, times out
+  (K2.3), or its turn ends; the card never outlives the turn and `permission.cancel` precedes
+  `turn.completed`. The pending action resolves to deny.
 
 ## 3. Kernel
 
