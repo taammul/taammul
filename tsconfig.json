@@ -15,5 +15,5 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["kernel/**/*.ts", "protocol/**/*.ts", "core/**/*.ts", "bench/**/*.ts"]
+  "include": ["kernel/**/*.ts", "protocol/**/*.ts", "core/**/*.ts", "bench/**/*.ts", "scripts/**/*.ts"]
 }

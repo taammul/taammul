@@ -12,3 +12,7 @@
 /.github/                 @neorhapsody
 /bench/versions/          @neorhapsody
 /LICENSE*                 @neorhapsody
+/kernel/reviewer-instructions-paths @neorhapsody
+/core/src/pr-review.ts @neorhapsody
+/scripts/review-pr.ts @neorhapsody
+/scripts/setup-reviewer-app.ts @neorhapsody

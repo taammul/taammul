@@ -1,0 +1,7 @@
+# Reviewer instructions/config: the reviewer agent recuses itself and a human
+# code owner must review any change to these paths (CONSTITUTION §2).
+# Matched as path globs relative to the repository root. Human-owned.
+kernel/reviewer-instructions-paths
+core/src/pr-review.ts
+scripts/review-pr.ts
+scripts/setup-reviewer-app.ts
